@@ -13,6 +13,7 @@ from services.stowaway.skew import (
     EVENT_PEAK,
     MAX_OFFSET_S,
     MAX_RATE,
+    MAX_SWINGS_PER_TICK,
     SPAN_SKEW,
     SPAN_SKEW_SWING,
     ClockSkew,
@@ -27,12 +28,27 @@ NS = 1_000_000_000
 T0 = 1_700_000_000 * NS
 
 
-class Wall:
-    def __init__(self) -> None:
-        self.now = T0
+class Clock:
+    def __init__(self, now: int) -> None:
+        self.now = now
 
     def __call__(self) -> int:
         return self.now
+
+
+class Clocks:
+    """The wall clock read once at start; true time advances with the monotonic one."""
+
+    def __init__(self) -> None:
+        self.wall = Clock(T0)
+        self.mono = Clock(5 * NS)
+
+    def advance(self, seconds: float) -> None:
+        self.mono.now += round(seconds * NS)
+        self.wall.now += round(seconds * NS)
+
+    def generator(self, tracer):
+        return ClockSkew(tracer, wall_ns=self.wall, monotonic_ns=self.mono)
 
 
 def _match(spans):
@@ -42,12 +58,13 @@ def _match(spans):
     return parent, match
 
 
-async def _play(spans, flags, wall, seconds, generator=None, stop=None):
+async def _play(spans, flags, clocks, seconds, stop=None, wall_step_s=0.0):
     parent, match = _match(spans)
     run = Run("clock-skew", match, SettingsSource(read=flags, max_age=0.0), tick_s=0.005)
-    task = asyncio.create_task((generator or ClockSkew(spans.tracer, wall_ns=wall)).run(run))
+    task = asyncio.create_task(clocks.generator(spans.tracer).run(run))
     await asyncio.sleep(0.02)
-    wall.now = T0 + round(seconds * NS)
+    clocks.advance(seconds)
+    clocks.wall.now += round(wall_step_s * NS)
     await asyncio.sleep(0.05)
     if stop is None:
         match.ended.set()
@@ -75,6 +92,19 @@ def test_odd_controllers_run_ahead_even_ones_behind_by_their_share():
     assert applied_skew_ns(1, 1, 2.0, 0.0, 30.0) == 2 * NS
 
 
+@pytest.mark.uc("UC-106", br=["BR-007", "BR-010"])
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_non_finite_offset_and_rate_are_refused(value):
+    with pytest.raises(SystemExit):
+        parse(["run", "--skew-offset-s", value])
+    with pytest.raises(SystemExit):
+        parse(["run", "--skew-rate", value])
+    with pytest.raises(ValueError):
+        ClockSkew(offset_s=float(value))
+    with pytest.raises(ValueError):
+        ClockSkew(rate=float(value))
+
+
 def test_offset_and_rate_are_clamped():
     gen = ClockSkew(offset_s=1e9, rate=-3.0)
     assert (gen._offset_s, gen._rate) == (MAX_OFFSET_S, 0.0)
@@ -82,9 +112,9 @@ def test_offset_and_rate_are_clamped():
 
 
 async def test_swings_are_stamped_with_the_skew_they_carry(spans):
-    wall = Wall()
+    clocks = Clocks()
     flags = FlagState(enabled=True, challenge="clock-skew", intensity=1.0)
-    parent, reason = await _play(spans, flags, wall, 3.2)
+    parent, reason = await _play(spans, flags, clocks, 3.2)
 
     assert reason == STOP_MATCH_END
     (skew,) = _named(spans, SPAN_SKEW)
@@ -124,18 +154,18 @@ async def test_swings_are_stamped_with_the_skew_they_carry(spans):
 
 
 async def test_as_stamped_some_swings_fall_outside_their_parent(spans):
-    wall = Wall()
+    clocks = Clocks()
     flags = FlagState(enabled=True, challenge="clock-skew", intensity=1.0)
-    await _play(spans, flags, wall, 1.2)
+    await _play(spans, flags, clocks, 1.2)
     (skew,) = _named(spans, SPAN_SKEW)
     swings = _named(spans, SPAN_SKEW_SWING)
     assert any(s.start_time < skew.start_time or s.end_time > skew.end_time for s in swings)
 
 
 async def test_no_swing_before_it_has_ended(spans):
-    wall = Wall()
+    clocks = Clocks()
     flags = FlagState(enabled=True, challenge="clock-skew", intensity=0.25)
-    await _play(spans, flags, wall, 0.1)
+    await _play(spans, flags, clocks, 0.1)
     assert _named(spans, SPAN_SKEW_SWING) == []
     (skew,) = _named(spans, SPAN_SKEW)
     assert skew.attributes["stowaway.skew.swings_emitted"] == 0
@@ -143,9 +173,9 @@ async def test_no_swing_before_it_has_ended(spans):
 
 @pytest.mark.uc("UC-106", flow="A1", br=["BR-003", "BR-010"])
 async def test_the_kill_switch_stops_the_swings(spans):
-    wall = Wall()
+    clocks = Clocks()
     flags = FlagState(enabled=True, challenge="clock-skew", intensity=0.25)
-    _, reason = await _play(spans, flags, wall, 1.2, stop=lambda: flags.set(enabled=False))
+    _, reason = await _play(spans, flags, clocks, 1.2, stop=lambda: flags.set(enabled=False))
     assert reason == STOP_KILL_SWITCH
     (skew,) = _named(spans, SPAN_SKEW)
     assert skew.attributes["stowaway.stop_reason"] == STOP_KILL_SWITCH
@@ -154,9 +184,9 @@ async def test_the_kill_switch_stops_the_swings(spans):
 
 @pytest.mark.uc("UC-106", flow="A5", br=["BR-010"])
 async def test_a_challenge_change_stops_the_swings(spans):
-    wall = Wall()
+    clocks = Clocks()
     flags = FlagState(enabled=True, challenge="clock-skew")
-    _, reason = await _play(spans, flags, wall, 0.5, stop=lambda: flags.set(challenge="span-rounds"))
+    _, reason = await _play(spans, flags, clocks, 0.5, stop=lambda: flags.set(challenge="span-rounds"))
     assert reason == STOP_CHALLENGE_CHANGE
 
 
@@ -168,3 +198,39 @@ async def test_command_line_sets_offset_and_rate(spans):
     assert (gen._offset_s, gen._rate) == (3600.0, 0.5)
     default = build_generators(spans.tracer)["clock-skew"]
     assert (default._offset_s, default._rate) == (2.0, 0.01)
+
+
+@pytest.mark.parametrize("step_s", [3600.0, -3600.0])
+async def test_a_wall_clock_step_moves_no_swing(spans, step_s):
+    clocks = Clocks()
+    flags = FlagState(enabled=True, challenge="clock-skew", intensity=0.25)
+    await _play(spans, flags, clocks, 2.2, wall_step_s=step_s)
+
+    (skew,) = _named(spans, SPAN_SKEW)
+    swings = _named(spans, SPAN_SKEW_SWING)
+    assert [s.attributes["stowaway.skew.seq"] for s in swings] == [0, 1, 2]
+    assert skew.end_time == T0 + round(2.2 * NS)
+    for swing in swings:
+        applied = swing.attributes["stowaway.skew.applied_ns"]
+        assert swing.start_time - applied == T0 + swing.attributes["stowaway.skew.seq"] * NS
+        assert swing.end_time - applied <= skew.end_time
+
+
+@pytest.mark.uc("UC-106", flow="A1", br=["BR-003", "BR-010"])
+async def test_a_long_stall_catches_up_a_few_swings_per_tick_and_the_kill_switch_still_stops_it(spans):
+    clocks = Clocks()
+    flags = FlagState(enabled=True, challenge="clock-skew", intensity=1.0)
+    _, match = _match(spans)
+    run = Run("clock-skew", match, SettingsSource(read=flags, max_age=0.0), tick_s=0.01)
+    task = asyncio.create_task(clocks.generator(spans.tracer).run(run))
+    await asyncio.sleep(0.005)
+    clocks.advance(3600.0)
+    await asyncio.sleep(0.03)
+    flags.set(enabled=False)
+    assert await asyncio.wait_for(task, 1.0) == STOP_KILL_SWITCH
+
+    swings = _named(spans, SPAN_SKEW_SWING)
+    # 3600 rounds are due; only a few ticks ran.
+    assert 0 < len(swings) <= 4 * MAX_SWINGS_PER_TICK * 50
+    (skew,) = _named(spans, SPAN_SKEW)
+    assert skew.attributes["stowaway.skew.swings_emitted"] == len(swings)
