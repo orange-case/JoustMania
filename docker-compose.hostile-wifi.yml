@@ -1,0 +1,24 @@
+# Opt-in: the hostile Wi-Fi challenge (#2578, FR-287, UC-106 BR-009).
+#
+# On top of docker-compose.gateway.yml: the collector's gateway exporter dials
+# the gateway through the `uplink` proxy, which the stowaway challenge
+# `hostile-wifi` cuts and restores. The in-case pipelines never use the proxy.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gateway.yml \
+#     -f docker-compose.hostile-wifi.yml --profile stowaway up -d
+#
+# Then stowaway.enabled on and stowaway.challenge = hostile-wifi. By hand,
+# from inside the network (the proxy restores by itself at the deadline):
+#   docker compose exec stowaway python -c "from services.stowaway.uplink import UplinkControl; UplinkControl('http://uplink:3129').cut(60)"
+services:
+  uplink:
+    profiles: !reset []
+  otel-collector:
+    environment:
+      - ORANGECASE_UPLINK_PROXY=http://uplink:3128
+    depends_on:
+      uplink:
+        condition: service_started
+  stowaway:
+    environment:
+      - STOWAWAY_UPLINK_CONTROL=http://uplink:3129

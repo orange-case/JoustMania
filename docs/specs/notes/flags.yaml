@@ -1192,8 +1192,8 @@ observability:
     reload: live
     note: >-
       The challenge whose synthetic load `stowaway` generates (UC-106 BR-006): `span-rounds`,
-      `swing-density` and `cardinality-bomb` (BR-008) have generators, `hostile-wifi` and
-      `clock-skew` are selectable but emit nothing yet. Read at each match start and every 200 ms while a generator
+      `swing-density`, `cardinality-bomb` (BR-008) and `hostile-wifi` (cuts the uplink to the
+      gateway, BR-009) have generators, `clock-skew` is selectable but emits nothing yet. Read at each match start and every 200 ms while a generator
       runs; a change ends the generator (`challenge_change`). A challenge flag (§1.4): the game
       coordinator watches it every gameplay frame, so a flip shows on the match trace, and reads it
       once when a game root starts: `span-rounds` makes the game a span round that takes the

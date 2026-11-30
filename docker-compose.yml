@@ -667,6 +667,36 @@ services:
           cpus: '1.0'
     logging: *default-logging
 
+  # The cuttable link to the gateway of the hostile Wi-Fi challenge (#2578,
+  # UC-106 BR-009): a CONNECT proxy that only tunnels to the gateway, with a
+  # cut / restore control API. docker-compose.hostile-wifi.yml switches it on and
+  # routes the collector's gateway exporter through it; nothing else uses it.
+  uplink:
+    profiles:
+      - hostile-wifi
+    image: ${IMAGE_PREFIX:-ghcr.io/orange-case/joustmania}/stowaway:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: services/stowaway/Dockerfile
+    container_name: joustmania-uplink
+    command: ["uplink-proxy"]
+    environment:
+      - ORANGECASE_GATEWAY_HOST=${ORANGECASE_GATEWAY_HOST:-}
+    expose:
+      - "3128"
+      - "3129"
+    networks:
+      - joustmania
+    restart: unless-stopped
+    oom_score_adj: 500
+    cpuset: "${STOWAWAY_CPUSET:-3}"
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          cpus: '0.25'
+    logging: *default-logging
+
   # VictoriaMetrics: the only metrics store (the Prometheus container was removed
   # in #1449). Receives metrics via Prometheus remote write from the OTEL Collector
   # and serves the Prometheus query API to Grafana, the dashboard and the tools.

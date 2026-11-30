@@ -20,6 +20,7 @@ from services.stowaway import metrics as stowaway_metrics
 from services.stowaway.config import Settings, SettingsSource
 from services.stowaway.match import Match
 from services.stowaway.synthetic import SYNTHETIC_ATTR
+from services.stowaway.uplink import MAX_CUT_S, UplinkControl
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +30,15 @@ STOP_TARGET = "target"
 STOP_MATCH_END = "match_end"
 STOP_KILL_SWITCH = "kill_switch"
 STOP_CHALLENGE_CHANGE = "challenge_change"
+STOP_UPLINK_UNAVAILABLE = "uplink_unavailable"
 
 SPAN_PADDING = "stowaway.padding"
 SPAN_PADDING_CHILD = "stowaway.padding.span"
 SPAN_SWING = "stowaway.swing"
 METRIC_SWING = "stowaway_swing_accel_magnitude"
+SPAN_OUTAGE = "stowaway.uplink.outage"
+EVENT_CUT = "uplink.cut"
+EVENT_RESTORED = "uplink.restored"
 
 PADDING_SPANS_PER_S = 500.0
 # Every round's target is reached this long into the match at the latest (UC-103 BR-002).
@@ -45,6 +50,9 @@ SWING_PERIOD_S = 3.0
 SWING_REST_G = 1.0
 SWING_PEAK_G = 2.0
 SWING_WIDTH_S = 0.15
+OUTAGE_S = 300.0
+# The proxy ends the cut by itself this long after stowaway should have, so a crash never leaves it cut.
+OUTAGE_DEADLINE_SLACK_S = 30.0
 
 
 class Run:
@@ -254,16 +262,91 @@ class SwingDensity:
         return reason
 
 
-class NotImplementedChallenge:
-    """Selectable, emits nothing (UC-106 A3)."""
+class HostileWifi:
+    """Cuts the link to the gateway for the outage and gives it back (UC-106 BR-009)."""
 
-    def __init__(self, name: str) -> None:
+    name = "hostile-wifi"
+
+    def __init__(
+        self,
+        control: UplinkControl | None,
+        tracer: trace.Tracer | None = None,
+        outage_s: float = OUTAGE_S,
+    ) -> None:
+        self._control = control
+        self._tracer = tracer or trace.get_tracer("stowaway")
+        self._outage_s = outage_s
+        self._unconfigured = NotImplementedChallenge(
+            self.name, "the uplink control is not configured (STOWAWAY_UPLINK_CONTROL)"
+        )
+        # One instance serves both match trackers; the first match owns the link.
+        self._owner: str | None = None
+
+    async def run(self, run: Run) -> str:
+        if self._control is None:
+            return await self._unconfigured.run(run)
+        if self._owner is not None:
+            logger.info("stowaway: game %s holds the uplink cut; game %s gets none", self._owner, run.match.game_id)
+            return await _wait_for_stop(run)
+        self._owner = run.match.game_id
+        try:
+            return await self._cut(run)
+        finally:
+            self._owner = None
+
+    async def _cut(self, run: Run) -> str:
+        attributes = match_attributes(run, run.current())
+        attributes["stowaway.outage_s"] = round(self._outage_s)
+        span = self._tracer.start_span(
+            SPAN_OUTAGE, context=run.match.context, kind=SpanKind.CONSUMER, attributes=attributes
+        )
+        reason = STOP_UPLINK_UNAVAILABLE
+        try:
+            deadline = await asyncio.to_thread(
+                self._control.cut, min(self._outage_s + OUTAGE_DEADLINE_SLACK_S, MAX_CUT_S)
+            )
+            if deadline is None:
+                logger.warning("stowaway: the uplink proxy did not cut; game %s keeps its link", run.match.game_id)
+                return reason
+            span.add_event(EVENT_CUT, {"stowaway.uplink.deadline_s": deadline})
+            reason = await self._hold(run)
+            restored = await asyncio.shield(asyncio.to_thread(self._control.restore))
+            span.add_event(EVENT_RESTORED)
+            span.set_attribute("stowaway.uplink.restore_ok", restored)
+            return reason
+        finally:
+            span.set_attribute("stowaway.stop_reason", reason)
+            span.end()
+
+    async def _hold(self, run: Run) -> str:
+        end = run.clock() + self._outage_s
+        while run.clock() < end:
+            stop = run.stop_reason()
+            if stop is not None:
+                return stop
+            await run.tick()
+        return STOP_TARGET
+
+
+async def _wait_for_stop(run: Run) -> str:
+    while True:
+        stop = run.stop_reason()
+        if stop is not None:
+            return stop
+        await run.tick()
+
+
+class NotImplementedChallenge:
+    """Selectable, emits nothing (UC-106 A3, A7)."""
+
+    def __init__(self, name: str, why: str = "not implemented") -> None:
         self.name = name
+        self._why = why
         self._logged = False
 
     async def run(self, run: Run) -> str:
         if not self._logged:
-            logger.warning("stowaway: challenge %r is not implemented; it emits nothing", self.name)
+            logger.warning("stowaway: challenge %r: %s; it emits nothing", self.name, self._why)
             self._logged = True
         while True:
             stop = run.stop_reason()
@@ -272,13 +355,15 @@ class NotImplementedChallenge:
             await run.tick()
 
 
-NOT_IMPLEMENTED = ("hostile-wifi", "clock-skew")
+NOT_IMPLEMENTED = ("clock-skew",)
 
 
 def build_generators(
     tracer: trace.Tracer | None = None,
     meter: metrics.Meter | None = None,
     bomb_exporter: Callable[[], MetricExporter] | None = None,
+    uplink: UplinkControl | None = None,
+    outage_s: float = OUTAGE_S,
 ) -> dict:
     # bomb.py builds on Run and match_attributes of this module.
     from services.stowaway.bomb import CardinalityBomb
@@ -288,6 +373,7 @@ def build_generators(
         SpanRounds.name: SpanRounds(tracer),
         SwingDensity.name: SwingDensity(SwingGauge(meter), tracer),
         CardinalityBomb.name: bomb,
+        HostileWifi.name: HostileWifi(uplink, tracer, outage_s),
     }
     for name in NOT_IMPLEMENTED:
         generators[name] = NotImplementedChallenge(name)

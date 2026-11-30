@@ -2,8 +2,9 @@
 #
 # Loaded as a second --config after config.yaml (see docker-compose.gateway.yml).
 # The collector merges the two files key by key: maps are merged, lists are
-# replaced. So this file only ADDS map keys (one processor, one exporter, three
-# pipelines) and never restates a list of config.yaml. The in-case pipelines (Jaeger,
+# replaced. So this file only ADDS map keys (one processor, one exporter, one
+# extension, three pipelines) and restates one list of config.yaml:
+# service.extensions, the base list plus file_storage/gateway. The in-case pipelines (Jaeger,
 # VictoriaMetrics, agent) stay as they are, and the case keeps working without
 # an uplink. tests/contract/test_collector_gateway_overlay.py checks the merge.
 #
@@ -23,6 +24,9 @@
 #                                The exporter adds /v1/traces, /v1/metrics,
 #                                /v1/logs.
 #   ORANGECASE_GATEWAY_TOKEN     bearer token (a secret: environment only, C-016)
+#   ORANGECASE_UPLINK_PROXY      optional proxy URL; docker-compose.hostile-wifi.yml
+#                                names the uplink proxy so the hostile Wi-Fi
+#                                challenge can cut the link (UC-106 BR-009)
 
 processors:
   # Records meant for the agent only (#2722, UC-100 BR-012) never leave the
@@ -32,27 +36,40 @@ processors:
     log_conditions:
       - log.attributes["orangecase.audience"] == "agent"
 
+extensions:
+  # The gateway queue on disk (#2578, NFR-029, NFR-064): one bbolt file per
+  # signal in the named volume otel-collector-queue (docker-compose.gateway.yml),
+  # so an uplink outage and a collector restart keep the backlog. max_size caps
+  # each file (a write past it fails like a full queue); compaction gives the
+  # space of a drained backlog back.
+  file_storage/gateway:
+    directory: /var/lib/otelcol/queue
+    create_directory: true
+    max_size: 100663296
+    compaction:
+      on_start: true
+      on_rebound: true
+      directory: /var/lib/otelcol/queue
+      rebound_needed_threshold_mib: 32
+      rebound_trigger_threshold_mib: 4
+
 exporters:
-  # Degrade, never stall (C-004, NFR-029): bounded retry and a queue bounded in
-  # bytes, like otlp_http/agent is bounded (NFR-024).
+  # Degrade, never stall (C-004, NFR-029); the queue is on disk, so an outage
+  # costs disk, not collector memory (NFR-021).
   #
   # - Unreachable gateway, or HTTP 429 / 502 / 503 / 504: a batch is retried for
-  #   at most 5 min, then dropped. While batches wait, new ones go to the queue;
-  #   a full queue drops the new batch at once (block_on_overflow is off).
+  #   at most 30 min, then dropped. Only the batches being sent (num_consumers,
+  #   10 per signal) are in memory; the rest waits on disk and replays in order
+  #   once the gateway answers. max_interval 10s: the first replay leaves within
+  #   about 15 s of the link coming back.
+  # - A full queue (64 MiB of serialized data per signal, or a 96 MiB file)
+  #   drops the NEW batch at once (block_on_overflow is off); the queued ones stay.
   # - Wrong token (HTTP 401 / 403) or any other status: not retried, dropped.
-  # - The queue is sized in BYTES, not in batches: each signal has its own queue
-  #   of 16 MiB of serialized data, 48 MiB in total. In memory a full queue costs
-  #   about four times its serialized size (measured: one full 16 MiB traces
-  #   queue raised the collector by about 65 MiB), so about 200 MiB for three
-  #   full queues. A queue counted in batches has no memory bound, and a full
-  #   one could push the collector to the memory_limiter (600 MiB), which
-  #   refuses data for the in-case pipelines too.
   #
-  # The in-case backends still have everything the gateway copy lost. A
-  # persistent queue is #2578 (needs the file_storage extension in
-  # images/otel-collector).
+  # The in-case backends still have everything the gateway copy lost.
   otlp_http/gateway:
     endpoint: https://${env:ORANGECASE_GATEWAY_HOST}
+    proxy_url: ${env:ORANGECASE_UPLINK_PROXY:-}
     headers:
       Authorization: Bearer ${env:ORANGECASE_GATEWAY_TOKEN}
     compression: gzip
@@ -60,14 +77,17 @@ exporters:
     retry_on_failure:
       enabled: true
       initial_interval: 1s
-      max_interval: 30s
-      max_elapsed_time: 300s
+      max_interval: 10s
+      max_elapsed_time: 1800s
     sending_queue:
       enabled: true
       sizer: bytes
-      queue_size: 16777216
+      queue_size: 67108864
+      storage: file_storage/gateway
 
 service:
+  # The one restated base list: an extension runs only when listed here.
+  extensions: [health_check, file_storage/gateway]
   pipelines:
     # Game telemetry only: what the services push over OTLP. Host, container
     # and scraped infrastructure metrics and the span metrics stay in the case.

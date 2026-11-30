@@ -1,7 +1,7 @@
 {
   "schema": "orangecase-telemetry",
   "version": "1.0.0",
-  "digest": "032ef835e42806aaea32c1dd334e4a3664d48b43189858fc6d935c3168bb2ca3",
+  "digest": "e5fdba9ab4636c7c4721eb58a74eeb2239f1a24efe46ec3fa102ce89ecaa527d",
   "source": "docs/specs/telemetry.md#appendix-b-benchmark-schema",
   "generated_by": "scripts/gen_specs.py (make specs); do not edit",
   "owned_namespaces": [
@@ -57,6 +57,16 @@
       "type": null,
       "challenges": [
         "UC-102"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway.uplink.outage",
+      "kind": "span",
+      "on": "CONSUMER child of the match's game_started event span, events uplink.cut and uplink.restored mark the gateway outage (\u00a73.5)",
+      "type": null,
+      "challenges": [
+        "UC-106"
       ],
       "status": "stable"
     },
