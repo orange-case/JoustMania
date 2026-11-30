@@ -1,4 +1,4 @@
-"""The command line and the container entry (UC-106 BR-007, BR-008).
+"""The command line and the container entry (UC-106 BR-007, BR-008, BR-010).
 
 ``stowaway run [--challenge NAME] ...`` generates the load; ``stowaway uplink-proxy`` runs the uplink proxy.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import math
 import os
 import signal
 import sys
@@ -32,6 +33,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"length of a hostile-wifi uplink cut in seconds (1 to {MAX_CUT_S:g}, default 300)",
     )
+    run.add_argument(
+        "--skew-offset-s", type=_finite, help="clock-skew: clock offset in seconds (0 to 86400, default 2)"
+    )
+    run.add_argument("--skew-rate", type=_finite, help="clock-skew: clock drift in s per s (0 to 1, default 0.01)")
     run.add_argument("--endpoint", help="OTLP gRPC endpoint for development (default: the case's collector)")
     run.add_argument(
         "--no-flagd",
@@ -47,6 +52,13 @@ def _outage_seconds(value: str) -> float:
     if not 1 <= seconds <= MAX_CUT_S:
         raise argparse.ArgumentTypeError(f"must be between 1 and {MAX_CUT_S:g}")
     return seconds
+
+
+def _finite(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise argparse.ArgumentTypeError("must be a finite number")
+    return number
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
@@ -88,6 +100,8 @@ async def run(args: argparse.Namespace) -> None:
             bomb_exporter=lambda: otlp_metric_exporter(args.endpoint),
             uplink=uplink_control(),
             outage_s=args.outage_s or OUTAGE_S,
+            skew_offset_s=args.skew_offset_s,
+            skew_rate=args.skew_rate,
         ),
         mock=controller_manager_mock_pb2_grpc.MockControllerServiceStub(mock_channel),
     )

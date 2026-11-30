@@ -73,6 +73,7 @@ to 4 are the source of truth, and code and tests follow from them. Change the sp
 | [challenges/what-is-happening.md](challenges/what-is-happening.md) | Run the booth challenge "What is happening?": seed the backends with a `stowaway` pattern game and a real match, run prompt set `v1` in each backend's assistant, check the five panels against the case's own stores (UC-104) |
 | [challenges/how-deep-can-you-go.md](challenges/how-deep-can-you-go.md) | Run the booth challenge "How deep can you go?": switch on the per-sample spans, set the round's span target, judge each backend against the delivered span count after the game end (UC-103) |
 | [challenges/can-you-see-the-swing.md](challenges/can-you-see-the-swing.md) | Run the booth challenge "Can you see the swing?": pick a death, read the player's 100 ms motion series in the case's VictoriaMetrics, record whether each backend keeps that density (UC-102) |
+| [challenges/whose-clock-is-right.md](challenges/whose-clock-is-right.md) | Run the async challenge "Whose clock is right?": controllers with skewed clocks in a match trace, the correct reconstruction and how to judge each backend (UC-106 BR-010) |
 
 Service READMEs (`services/*/README.md`) hold code-level detail; where they disagree with the specs, the
 specs win and the difference is tracked as a `spec-drift` issue (#2798).

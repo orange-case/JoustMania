@@ -25,6 +25,7 @@ from services.stowaway.challenges import (
 )
 from services.stowaway.config import CHALLENGES, SettingsSource
 from services.stowaway.match import match_from_event
+from services.stowaway.skew import ClockSkew
 from services.stowaway.tests.fakes import FlagState, event
 
 SYNTH = "orangecase.synthetic"
@@ -159,10 +160,10 @@ def test_swing_shape_and_player_count():
 @pytest.mark.uc("UC-106", flow="A3", br=["BR-006"])
 async def test_a_stub_challenge_logs_once_and_emits_nothing(spans, caplog):
     _, match = _match(spans)
-    flags = FlagState(enabled=True, challenge="clock-skew")
-    stub = NotImplementedChallenge("clock-skew")
+    flags = FlagState(enabled=True, challenge="hostile-wifi")
+    stub = NotImplementedChallenge("hostile-wifi")
     with caplog.at_level(logging.WARNING):
-        task = asyncio.create_task(stub.run(_run("clock-skew", match, flags)))
+        task = asyncio.create_task(stub.run(_run("hostile-wifi", match, flags)))
         await asyncio.sleep(0.03)
         flags.set(enabled=False)
         assert await asyncio.wait_for(task, 1.0) == STOP_KILL_SWITCH
@@ -175,4 +176,4 @@ def test_every_challenge_but_none_is_selectable(spans, metric_reader):
     generators = build_generators(spans.tracer, metric_reader.meter)
     assert set(generators) == set(CHALLENGES) - {"none"}
     assert isinstance(generators["cardinality-bomb"], CardinalityBomb)
-    assert isinstance(generators["clock-skew"], NotImplementedChallenge)
+    assert isinstance(generators["clock-skew"], ClockSkew)
