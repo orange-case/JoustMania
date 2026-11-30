@@ -16,6 +16,8 @@
 #
 # Back to local only (recreates the collector without the overlay):
 #   docker compose -f docker-compose.yml up -d otel-collector
+# Batches still queued for the gateway stay in the volume otel-collector-queue
+# and are sent when the overlay is on again; `docker volume rm` drops them.
 services:
   otel-collector:
     # Replaces the base command: the base --config first, then the overlay.
@@ -28,3 +30,8 @@ services:
       - ORANGECASE_GATEWAY_TOKEN=${ORANGECASE_GATEWAY_TOKEN:?set ORANGECASE_GATEWAY_TOKEN}
     volumes:
       - ./services/otel-collector/config.gateway.yaml:/etc/otel-collector-config.gateway.yaml:ro
+      # Persistent gateway queue (#2578, NFR-029): survives a collector restart.
+      - otel-collector-queue:/var/lib/otelcol/queue
+
+volumes:
+  otel-collector-queue:

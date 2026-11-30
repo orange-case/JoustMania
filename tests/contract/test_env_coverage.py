@@ -116,6 +116,15 @@ ALLOWLIST: dict[tuple[str, str], str] = {
         "agent",
         "GITHUB_REPOSITORY",
     ): "issue-mode promotion target; unset = issues are recorded no-ops",
+    # ---- stowaway: the hostile Wi-Fi challenge (#2578, UC-106 BR-009) ----
+    (
+        "stowaway",
+        "STOWAWAY_UPLINK_CONTROL",
+    ): "unset = hostile-wifi emits nothing (UC-106 A7); docker-compose.hostile-wifi.yml sets it",
+    (
+        "stowaway",
+        "ORANGECASE_GATEWAY_HOST",
+    ): "read only by `stowaway uplink-proxy`, the compose service uplink, which sets it",
 }
 
 

@@ -1,4 +1,7 @@
-"""``stowaway run [--challenge NAME] ...``: the command line and the container entry (UC-106 BR-007)."""
+"""The command line and the container entry (UC-106 BR-007, BR-008).
+
+``stowaway run [--challenge NAME] ...`` generates the load; ``stowaway uplink-proxy`` runs the uplink proxy.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ import signal
 import sys
 
 from services.stowaway.config import CHALLENGES, MODES, Overrides, Settings, SettingsSource
+from services.stowaway.uplink import MAX_CUT_S
 
 logger = logging.getLogger("stowaway")
 
@@ -22,19 +26,33 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--mode", choices=MODES, help="overrides stowaway.mode")
     run.add_argument("--intensity", type=float, help="overrides stowaway.intensity (clamped to the ceiling)")
     run.add_argument("--span-target", type=int, help="overrides stowaway.span_target")
+    run.add_argument(
+        "--outage-s",
+        type=_outage_seconds,
+        default=None,
+        help=f"length of a hostile-wifi uplink cut in seconds (1 to {MAX_CUT_S:g}, default 300)",
+    )
     run.add_argument("--endpoint", help="OTLP gRPC endpoint for development (default: the case's collector)")
     run.add_argument(
         "--no-flagd",
         action="store_true",
         help="development only, needs --endpoint: ignore flagd, the options apply and Ctrl-C is the kill switch",
     )
+    sub.add_parser("uplink-proxy", help="the cuttable uplink of the hostile-wifi challenge (compose service uplink)")
     return parser
+
+
+def _outage_seconds(value: str) -> float:
+    seconds = float(value)
+    if not 1 <= seconds <= MAX_CUT_S:
+        raise argparse.ArgumentTypeError(f"must be between 1 and {MAX_CUT_S:g}")
+    return seconds
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.no_flagd and not args.endpoint:
+    if args.command == "run" and args.no_flagd and not args.endpoint:
         parser.error("--no-flagd is only allowed with --endpoint (the case's kill switch is a flag)")
     return args
 
@@ -50,7 +68,7 @@ async def run(args: argparse.Namespace) -> None:
     from lib.grpc_utils import create_channel
     from lib.otel_metrics import init_metrics
     from proto import controller_manager_mock_pb2_grpc, game_coordinator_pb2_grpc
-    from services.stowaway.challenges import build_generators
+    from services.stowaway.challenges import OUTAGE_S, build_generators
     from services.stowaway.runner import Stowaway
     from services.stowaway.synthetic import init_providers, otlp_metric_exporter
 
@@ -66,7 +84,11 @@ async def run(args: argparse.Namespace) -> None:
     stowaway = Stowaway(
         settings_source(args),
         game_coordinator_pb2_grpc.GameCoordinatorServiceStub(coordinator_channel),
-        build_generators(bomb_exporter=lambda: otlp_metric_exporter(args.endpoint)),
+        build_generators(
+            bomb_exporter=lambda: otlp_metric_exporter(args.endpoint),
+            uplink=uplink_control(),
+            outage_s=args.outage_s or OUTAGE_S,
+        ),
         mock=controller_manager_mock_pb2_grpc.MockControllerServiceStub(mock_channel),
     )
     stop = asyncio.Event()
@@ -84,11 +106,29 @@ async def run(args: argparse.Namespace) -> None:
         logger.info("stowaway stopped")
 
 
+def uplink_control():
+    """The control API of the uplink proxy, set by docker-compose.hostile-wifi.yml (UC-106 BR-009)."""
+    from services.stowaway.uplink import UplinkControl
+
+    url = os.getenv("STOWAWAY_UPLINK_CONTROL", "").strip()
+    return UplinkControl(url) if url else None
+
+
+async def uplink_proxy() -> None:
+    from services.stowaway.uplink import run_proxy
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    await run_proxy(os.getenv("ORANGECASE_GATEWAY_HOST", ""), stop)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     os.environ.setdefault("OTEL_SERVICE_NAME", "stowaway")
     args = parse(argv)
-    asyncio.run(run(args))
+    asyncio.run(uplink_proxy() if args.command == "uplink-proxy" else run(args))
     return 0
 
 

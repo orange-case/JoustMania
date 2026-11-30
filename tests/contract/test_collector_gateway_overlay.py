@@ -31,6 +31,12 @@ GATEWAY_PIPELINES = {
 }
 # The overlay's one processor: drops the records meant for the agent only (#2722).
 AGENT_ONLY = "filter/gateway_agent_only"
+# The persistent queue's storage (#2578, NFR-029, NFR-064).
+STORAGE = "file_storage/gateway"
+QUEUE_DIR = "/var/lib/otelcol/queue"
+QUEUE_VOLUME = "otel-collector-queue"
+# The one base list the overlay restates: an extension runs only when listed.
+RESTATED = ("service", "extensions")
 HOST_VAR = "ORANGECASE_GATEWAY_HOST"
 TOKEN_VAR = "ORANGECASE_GATEWAY_TOKEN"
 MIB = 1024 * 1024
@@ -103,31 +109,40 @@ def test_merge_helper_replaces_lists_and_merges_maps():
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_overlay_adds_one_exporter_and_three_pipelines_and_nothing_else(overlay):
-    """BR-015: the overlay holds exactly the gateway exporter, the three gateway pipelines and
-    the filter of agent-only records (UC-100 BR-012)."""
-    assert set(overlay) == {"processors", "exporters", "service"}
+    """BR-015: the overlay holds exactly the gateway exporter, its queue's storage extension,
+    the three gateway pipelines and the filter of agent-only records (UC-100 BR-012)."""
+    assert set(overlay) == {"processors", "extensions", "exporters", "service"}
     assert set(overlay["processors"]) == {AGENT_ONLY}
+    assert set(overlay["extensions"]) == {STORAGE}
     assert set(overlay["exporters"]) == {EXPORTER}
-    assert set(overlay["service"]) == {"pipelines"}
+    assert set(overlay["service"]) == {"extensions", "pipelines"}
     assert set(overlay["service"]["pipelines"]) == set(GATEWAY_PIPELINES)
 
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_overlay_overwrites_no_value_of_the_base_config(base, overlay):
-    """BR-015: no path of the overlay exists in config.yaml, so the merge changes no base value
-    and restates no base list (a restated list would replace the base list)."""
+    """BR-015: no path of the overlay exists in config.yaml, so the merge changes no base value,
+    except `service.extensions`: the base list plus the queue's storage, so every base
+    extension still runs."""
     clashes = [
-        "::".join(path) for path in _leaf_paths(overlay) if _get(base, path) is not None
+        "::".join(path)
+        for path in _leaf_paths(overlay)
+        if _get(base, path) is not None and path != RESTATED
     ]
     assert not clashes, f"the overlay overwrites base config values: {clashes}"
+    assert _get(overlay, RESTATED) == [*_get(base, RESTATED), STORAGE]
 
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_in_case_configuration_is_unchanged_by_the_merge(base, merged):
     """A7 step 3: every receiver, processor, connector, exporter, extension and pipeline of
     config.yaml is the same after the merge."""
-    for section in ("receivers", "connectors", "extensions"):
+    for section in ("receivers", "connectors"):
         assert merged[section] == base[section], section
+    assert merged["extensions"] == {
+        **base["extensions"],
+        STORAGE: merged["extensions"][STORAGE],
+    }
     for name, cfg in base["processors"].items():
         assert merged["processors"][name] == cfg, name
     assert set(merged["processors"]) == set(base["processors"]) | {AGENT_ONLY}
@@ -135,7 +150,7 @@ def test_in_case_configuration_is_unchanged_by_the_merge(base, merged):
         assert merged["exporters"][name] == cfg, name
     for name, pipeline in base["service"]["pipelines"].items():
         assert merged["service"]["pipelines"][name] == pipeline, name
-    assert merged["service"]["extensions"] == base["service"]["extensions"]
+    assert merged["service"]["extensions"] == [*base["service"]["extensions"], STORAGE]
     assert set(merged["service"]) == set(base["service"])
     assert set(merged["exporters"]) == set(base["exporters"]) | {EXPORTER}
     assert set(merged["service"]["pipelines"]) == set(
@@ -156,15 +171,15 @@ def test_every_component_of_a_gateway_pipeline_is_defined(merged, pipeline):
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_overlay_needs_no_component_missing_from_the_collector_image(overlay):
-    """The pinned build has the OTLP/HTTP exporter; the overlay adds no extension
-    (file_storage and bearertokenauth are not in the image, #2578)."""
+    """The pinned build has the OTLP/HTTP exporter and the file_storage extension of the
+    persistent queue (#2578); bearertokenauth is not in it, so the token goes in a header."""
     builder = BUILDER_FILE.read_text()
     assert "exporter/otlphttpexporter" in builder
+    assert "extension/storage/filestorage" in builder
     assert EXPORTER.split("/")[0] == "otlp_http"
-    assert "extensions" not in overlay
-    assert "extensions" not in overlay["service"]
-    queue = overlay["exporters"][EXPORTER]["sending_queue"]
-    assert "storage" not in queue, "a persistent queue needs file_storage (#2578)"
+    assert STORAGE.split("/")[0] == "file_storage"
+    assert set(overlay["extensions"]) == {STORAGE}
+    assert overlay["exporters"][EXPORTER]["sending_queue"]["storage"] == STORAGE
     assert "auth" not in overlay["exporters"][EXPORTER], (
         "an auth extension is not in the image; the token goes in the header"
     )
@@ -417,7 +432,9 @@ def test_an_unreachable_gateway_cannot_touch_the_in_case_pipelines_or_the_agent(
     assert not queue.get("block_on_overflow"), (
         "a full gateway queue must drop, never wait"
     )
-    assert merged["exporters"]["otlp_http/agent"] == base["exporters"]["otlp_http/agent"]
+    assert (
+        merged["exporters"]["otlp_http/agent"] == base["exporters"]["otlp_http/agent"]
+    )
 
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
@@ -470,41 +487,65 @@ def test_gateway_export_is_gzip_compressed(gateway):
 
 @pytest.mark.nfr("NFR-029")
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
-def test_gateway_retry_is_bounded_to_five_minutes(gateway):
-    """NFR-029: a batch is retried for at most 300 s and one attempt takes at most 10 s."""
+def test_gateway_retry_outlasts_a_five_minute_outage_but_is_bounded(gateway):
+    """NFR-029, NFR-064: a batch is retried for at most 1800 s, so a 5 min outage loses no batch
+    being sent; one attempt takes at most 10 s and the backoff waits at most 10 s (plus its
+    50 % jitter), so the replay starts within 15 s of the link coming back."""
     retry = gateway["retry_on_failure"]
     assert retry["enabled"] is True
-    assert _seconds(retry["max_elapsed_time"]) == 300, "0 would retry forever"
-    assert _seconds(retry["max_interval"]) <= 30
+    assert _seconds(retry["max_elapsed_time"]) == 1800, "0 would retry forever"
+    assert _seconds(retry["max_interval"]) <= 10
     assert _seconds(gateway["timeout"]) == 10
 
 
-@pytest.mark.nfr("NFR-029")
+@pytest.mark.nfr("NFR-029", "NFR-064")
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
-def test_gateway_queue_is_bounded_in_bytes_and_never_blocks(base, gateway):
-    """NFR-029: each signal's queue holds at most 16 MiB of serialized data (48 MiB for the
-    three signals), measured in bytes so its memory is bounded, and a full queue drops."""
+def test_gateway_queue_is_persistent_bounded_in_bytes_and_never_blocks(gateway):
+    """NFR-029: each signal's queue is on disk (a restart keeps it), holds at most 64 MiB of
+    serialized data, measured in bytes, and drops a new batch when full."""
     queue = gateway["sending_queue"]
     assert queue["enabled"] is True, (
         "without a queue a slow gateway holds the batch processor"
     )
-    assert queue["sizer"] == "bytes", "a queue counted in batches has no memory bound"
-    assert queue["queue_size"] == 16 * MIB
+    assert queue["storage"] == STORAGE, (
+        "an in-memory queue loses the backlog on restart"
+    )
+    assert queue["sizer"] == "bytes", "a queue counted in batches has no size bound"
+    assert queue["queue_size"] == 64 * MIB
     assert not queue.get("block_on_overflow"), "a full queue must drop, not block"
     assert not queue.get("wait_for_result"), (
         "the pipeline must not wait for the gateway"
     )
-    limiter = base["processors"]["memory_limiter"]
-    limit = int(re.fullmatch(r"\$\{env:\w+:-(\d+)\}", limiter["limit_mib"]).group(1))
-    spike = int(
-        re.fullmatch(r"\$\{env:\w+:-(\d+)\}", limiter["spike_limit_mib"]).group(1)
-    )
-    # A full queue costs about four times its serialized size in collector memory (measured,
-    # UC-035 BR-015), so the heap of three full queues must stay below half the soft limit.
-    heap_mib = 4 * len(GATEWAY_PIPELINES) * queue["queue_size"] / MIB
-    assert heap_mib <= (limit - spike) / 2, (
-        "full gateway queues must stay well below the memory limiter's soft limit (NFR-021)"
-    )
+
+
+@pytest.mark.nfr("NFR-029", "NFR-064")
+@pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
+def test_queue_storage_is_capped_on_disk_and_compacted(overlay, gateway):
+    """NFR-029: one bbolt file per signal in the queue volume, each capped at 96 MiB (288 MiB for
+    the three signals), above the queue so the queue's own bound drops first; compacted at start
+    and after a drained backlog."""
+    storage = overlay["extensions"][STORAGE]
+    assert storage["directory"] == QUEUE_DIR
+    assert storage["create_directory"] is True
+    max_size = storage["max_size"]
+    assert gateway["sending_queue"]["queue_size"] < max_size == 96 * MIB
+    assert len(GATEWAY_PIPELINES) * max_size <= 300 * MIB
+    compaction = storage["compaction"]
+    assert compaction["on_start"] is True
+    assert compaction["on_rebound"] is True
+    assert compaction["directory"] == QUEUE_DIR
+    needed = compaction["rebound_needed_threshold_mib"]
+    # filestorage refuses rebound thresholds above max_size.
+    assert compaction["rebound_trigger_threshold_mib"] < needed
+    assert needed * MIB <= max_size
+
+
+@pytest.mark.uc("UC-106", br=["BR-009"])
+@pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
+def test_the_uplink_proxy_is_optional_and_empty_by_default(gateway):
+    """UC-106 BR-009: the exporter dials through a proxy only when the hostile Wi-Fi overlay sets
+    ORANGECASE_UPLINK_PROXY; its default is empty, which the collector reads as no proxy."""
+    assert gateway["proxy_url"] == "${env:ORANGECASE_UPLINK_PROXY:-}"
 
 
 # --------------------------------------------------------------------------- #
@@ -551,8 +592,10 @@ def test_default_stack_loads_one_config_and_knows_no_gateway(base):
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_compose_overlay_changes_the_collector_only(compose_overlay):
-    """The compose overlay touches one service and three of its keys."""
-    assert set(compose_overlay) == {"services"}
+    """The compose overlay touches one service and three of its keys, and declares the queue's
+    volume."""
+    assert set(compose_overlay) == {"services", "volumes"}
+    assert set(compose_overlay["volumes"]) == {QUEUE_VOLUME}
     assert set(compose_overlay["services"]) == {"otel-collector"}
     assert set(compose_overlay["services"]["otel-collector"]) == {
         "command",
@@ -570,7 +613,8 @@ def test_compose_overlay_loads_the_base_config_first_then_the_overlay(compose_ov
     target = "/etc/otel-collector-config.gateway.yaml"
     assert collector["command"] == [*base_command, f"--config={target}"]
     assert collector["volumes"] == [
-        f"./{OVERLAY_FILE.relative_to(ic.REPO_ROOT).as_posix()}:{target}:ro"
+        f"./{OVERLAY_FILE.relative_to(ic.REPO_ROOT).as_posix()}:{target}:ro",
+        f"{QUEUE_VOLUME}:{QUEUE_DIR}",
     ]
 
 

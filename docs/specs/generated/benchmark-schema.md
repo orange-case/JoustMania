@@ -27,6 +27,7 @@ One trace per game. The game root span (named after the mode, e.g. `Joust Free-f
 | `stowaway.padding` | span | `CONSUMER` child of the match's `game_started` event span (§3.5) |  | UC-103 | stable |
 | `stowaway.padding.span` | span | child of `stowaway.padding`, the padding (§3.5) |  | UC-103 | stable |
 | `stowaway.swing` | span | `CONSUMER` child of the match's `game_started` event span (§3.5) |  | UC-102 | stable |
+| `stowaway.uplink.outage` | span | `CONSUMER` child of the match's `game_started` event span, events `uplink.cut` and `uplink.restored` mark the gateway outage (§3.5) |  | UC-106 | stable |
 | `stowaway.cardinality_bomb` | span | `CONSUMER` child of the match's `game_started` event span, with the series target and the series the case's collector accepted (§3.5) |  | UC-106 | stable |
 | `orangecase.span_count` | span | child of the game root (game coordinator) and of the `game_started` event span (`stowaway`), after the producer's spans of the game were exported (§3.2, §3.5) |  | UC-103 | stable |
 | `game.player.sample` | span | one per processed motion sample, child of `game.player`, only with `telemetry.per_sample_spans` on; never sent to the agent (§3.2) |  | UC-103 | stable |

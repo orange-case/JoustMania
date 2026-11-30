@@ -17,6 +17,8 @@ dist:
 
 extensions:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.164.1
+  # Persistent gateway queue (#2578, config.gateway.yaml)
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.164.1
 
 receivers:
   # OTLP (gRPC + HTTP) — all services push here
