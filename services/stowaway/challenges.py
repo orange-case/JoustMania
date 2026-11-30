@@ -355,18 +355,18 @@ class NotImplementedChallenge:
             await run.tick()
 
 
-NOT_IMPLEMENTED = ("clock-skew",)
-
-
 def build_generators(
     tracer: trace.Tracer | None = None,
     meter: metrics.Meter | None = None,
     bomb_exporter: Callable[[], MetricExporter] | None = None,
     uplink: UplinkControl | None = None,
     outage_s: float = OUTAGE_S,
+    skew_offset_s: float | None = None,
+    skew_rate: float | None = None,
 ) -> dict:
-    # bomb.py builds on Run and match_attributes of this module.
+    # bomb.py and skew.py build on Run and match_attributes of this module.
     from services.stowaway.bomb import CardinalityBomb
+    from services.stowaway.skew import DEFAULT_OFFSET_S, DEFAULT_RATE, ClockSkew
 
     bomb = CardinalityBomb(bomb_exporter, tracer) if bomb_exporter else CardinalityBomb(tracer=tracer)
     generators: dict = {
@@ -374,7 +374,10 @@ def build_generators(
         SwingDensity.name: SwingDensity(SwingGauge(meter), tracer),
         CardinalityBomb.name: bomb,
         HostileWifi.name: HostileWifi(uplink, tracer, outage_s),
+        ClockSkew.name: ClockSkew(
+            tracer,
+            DEFAULT_OFFSET_S if skew_offset_s is None else skew_offset_s,
+            DEFAULT_RATE if skew_rate is None else skew_rate,
+        ),
     }
-    for name in NOT_IMPLEMENTED:
-        generators[name] = NotImplementedChallenge(name)
     return generators

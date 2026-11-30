@@ -1,7 +1,7 @@
 {
   "schema": "orangecase-telemetry",
   "version": "1.0.0",
-  "digest": "e5fdba9ab4636c7c4721eb58a74eeb2239f1a24efe46ec3fa102ce89ecaa527d",
+  "digest": "5f9cfca9fb5feeed3b6d47ff9a2e59ffb46a45fe01f8105d1f8e03e21e655e96",
   "source": "docs/specs/telemetry.md#appendix-b-benchmark-schema",
   "generated_by": "scripts/gen_specs.py (make specs); do not edit",
   "owned_namespaces": [
@@ -95,6 +95,36 @@
       "kind": "metric",
       "on": "gauge {serial, swing_id, game_id}, one series per synthetic swing, every 10 s during a match; gateway only, never VictoriaMetrics (\u00a71.1, \u00a73.5)",
       "type": "double (g)",
+      "challenges": [
+        "UC-106"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway.clock_skew",
+      "kind": "span",
+      "on": "CONSUMER child of the match's game_started event span, correct timestamps; the parent of the skewed swings (\u00a73.5, UC-106 BR-010)",
+      "type": null,
+      "challenges": [
+        "UC-106"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway.clock_skew.swing",
+      "kind": "span",
+      "on": "child of stowaway.clock_skew, one swing of a virtual controller, stamped by its skewed clock; event swing.peak (\u00a73.5)",
+      "type": null,
+      "challenges": [
+        "UC-106"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway.skew.applied_ns",
+      "kind": "attribute",
+      "on": "stowaway.clock_skew.swing: the skew added to the span's start, end and event; true time = timestamp \u2212 this value",
+      "type": "int",
       "challenges": [
         "UC-106"
       ],

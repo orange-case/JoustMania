@@ -29,6 +29,8 @@ One trace per game. The game root span (named after the mode, e.g. `Joust Free-f
 | `stowaway.swing` | span | `CONSUMER` child of the match's `game_started` event span (§3.5) |  | UC-102 | stable |
 | `stowaway.uplink.outage` | span | `CONSUMER` child of the match's `game_started` event span, events `uplink.cut` and `uplink.restored` mark the gateway outage (§3.5) |  | UC-106 | stable |
 | `stowaway.cardinality_bomb` | span | `CONSUMER` child of the match's `game_started` event span, with the series target and the series the case's collector accepted (§3.5) |  | UC-106 | stable |
+| `stowaway.clock_skew` | span | `CONSUMER` child of the match's `game_started` event span, correct timestamps; the parent of the skewed swings (§3.5, UC-106 BR-010) |  | UC-106 | stable |
+| `stowaway.clock_skew.swing` | span | child of `stowaway.clock_skew`, one swing of a virtual controller, stamped by its skewed clock; event `swing.peak` (§3.5) |  | UC-106 | stable |
 | `orangecase.span_count` | span | child of the game root (game coordinator) and of the `game_started` event span (`stowaway`), after the producer's spans of the game were exported (§3.2, §3.5) |  | UC-103 | stable |
 | `game.player.sample` | span | one per processed motion sample, child of `game.player`, only with `telemetry.per_sample_spans` on; never sent to the agent (§3.2) |  | UC-103 | stable |
 | `orangecase.challenge.start` | span_event | game root, when a challenge flag becomes active in the match |  | all | stable |
@@ -52,6 +54,7 @@ One trace per game. The game root span (named after the mode, e.g. `Joust Free-f
 
 | Key | Kind | On | Type | Challenges | Status |
 |---|---|---|---|---|---|
+| `stowaway.skew.applied_ns` | attribute | `stowaway.clock_skew.swing`: the skew added to the span's start, end and event; true time = timestamp − this value | int | UC-106 | stable |
 | `orangecase.span_count.delivered` | attribute | `orangecase.span_count`: the producer's spans of this trace its exporter sent successfully | int | UC-103 | stable |
 | `telemetry.per_sample_spans` | attribute | game root | bool | UC-103 | stable |
 | `orangecase.challenge.name` | attribute | `orangecase.challenge.start`, `orangecase.challenge.end` | string | all | stable |
