@@ -27,6 +27,7 @@ One trace per game. The game root span (named after the mode, e.g. `Joust Free-f
 | `stowaway.padding` | span | `CONSUMER` child of the match's `game_started` event span (§3.5) |  | UC-103 | stable |
 | `stowaway.padding.span` | span | child of `stowaway.padding`, the padding (§3.5) |  | UC-103 | stable |
 | `stowaway.swing` | span | `CONSUMER` child of the match's `game_started` event span (§3.5) |  | UC-102 | stable |
+| `stowaway.cardinality_bomb` | span | `CONSUMER` child of the match's `game_started` event span, with the series target and the series the case's collector accepted (§3.5) |  | UC-106 | stable |
 | `orangecase.span_count` | span | child of the game root (game coordinator) and of the `game_started` event span (`stowaway`), after the producer's spans of the game were exported (§3.2, §3.5) |  | UC-103 | stable |
 | `game.player.sample` | span | one per processed motion sample, child of `game.player`, only with `telemetry.per_sample_spans` on; never sent to the agent (§3.2) |  | UC-103 | stable |
 | `orangecase.challenge.start` | span_event | game root, when a challenge flag becomes active in the match |  | all | stable |
@@ -81,6 +82,7 @@ One trace per game. The game root span (named after the mode, e.g. `Joust Free-f
 | Key | Kind | On | Type | Challenges | Status |
 |---|---|---|---|---|---|
 | `stowaway_swing_accel_magnitude` | metric | gauge, every 100 ms per synthetic player during a match (§3.5) | double (g) | UC-102 | stable |
+| `stowaway_cardinality_bomb` | metric | gauge `{serial, swing_id, game_id}`, one series per synthetic swing, every 10 s during a match; gateway only, never VictoriaMetrics (§1.1, §3.5) | double (g) | UC-106 | stable |
 | `game_trace_spans_delivered` | metric | gauge `{game_id}`, the game coordinator's delivered count of a normally ended game (§3.2) | int | UC-103 | stable |
 | `stowaway_trace_spans_delivered` | metric | gauge `{game_id}`, `stowaway`'s delivered padding count of a match (§3.5) | int | UC-103 | stable |
 | `game_player_accel_magnitude` | metric | gauge, about every 100 ms per live player | double (g) | UC-102, UC-104 | stable |

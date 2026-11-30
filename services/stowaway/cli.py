@@ -52,7 +52,7 @@ async def run(args: argparse.Namespace) -> None:
     from proto import controller_manager_mock_pb2_grpc, game_coordinator_pb2_grpc
     from services.stowaway.challenges import build_generators
     from services.stowaway.runner import Stowaway
-    from services.stowaway.synthetic import init_providers
+    from services.stowaway.synthetic import init_providers, otlp_metric_exporter
 
     tracer_provider, meter_provider = init_providers(args.endpoint)
     # The delivered count is unmarked, so it reaches VictoriaMetrics (telemetry.md §3.5).
@@ -66,7 +66,7 @@ async def run(args: argparse.Namespace) -> None:
     stowaway = Stowaway(
         settings_source(args),
         game_coordinator_pb2_grpc.GameCoordinatorServiceStub(coordinator_channel),
-        build_generators(),
+        build_generators(bomb_exporter=lambda: otlp_metric_exporter(args.endpoint)),
         mock=controller_manager_mock_pb2_grpc.MockControllerServiceStub(mock_channel),
     )
     stop = asyncio.Event()

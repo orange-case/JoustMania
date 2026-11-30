@@ -28,6 +28,7 @@ from test_collector_gateway_overlay import GATEWAY_PIPELINES, OVERLAY_FILE, _mer
 AGENT_FILTER = "filter/synthetic"
 IN_CASE_FILTER = "filter/synthetic_in_case"
 PER_SAMPLE_FILTER = "filter/agent_per_sample"
+BOMB_FILTER = "filter/cardinality_bomb"
 SWITCH = "ORANGECASE_SYNTHETIC_IN_CASE"
 AGENT_EXPORTER = "otlp_http/agent"
 IN_CASE_EXPORTERS = {"otlp/jaeger", "prometheus_remote_write", "span_metrics"}
@@ -157,7 +158,7 @@ def test_unmarked_telemetry_is_routed_as_before_the_split(collector, signal):
     pipelines = collector["service"]["pipelines"]
     storage, agent = pipelines[signal], pipelines[f"{signal}/agent"]
     assert storage["receivers"] == agent["receivers"] == ["otlp"]
-    assert [p for p in storage["processors"] if p != IN_CASE_FILTER] == [
+    assert [p for p in storage["processors"] if p not in (IN_CASE_FILTER, BOMB_FILTER)] == [
         p for p in agent["processors"] if p not in (AGENT_FILTER, PER_SAMPLE_FILTER)
     ]
     before = {

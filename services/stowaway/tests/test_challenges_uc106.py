@@ -7,6 +7,7 @@ import time
 import pytest
 from opentelemetry.trace import SpanKind
 
+from services.stowaway.bomb import CardinalityBomb
 from services.stowaway.challenges import (
     METRIC_SWING,
     STOP_CHALLENGE_CHANGE,
@@ -173,4 +174,5 @@ async def test_a_stub_challenge_logs_once_and_emits_nothing(spans, caplog):
 def test_every_challenge_but_none_is_selectable(spans, metric_reader):
     generators = build_generators(spans.tracer, metric_reader.meter)
     assert set(generators) == set(CHALLENGES) - {"none"}
-    assert isinstance(generators["cardinality-bomb"], NotImplementedChallenge)
+    assert isinstance(generators["cardinality-bomb"], CardinalityBomb)
+    assert isinstance(generators["clock-skew"], NotImplementedChallenge)

@@ -1,7 +1,7 @@
 {
   "schema": "orangecase-telemetry",
   "version": "1.0.0",
-  "digest": "80e025e79168ddb4a79b53b8b7f6eaf090fa9231f9a38cacca2575af7d0d3bdc",
+  "digest": "032ef835e42806aaea32c1dd334e4a3664d48b43189858fc6d935c3168bb2ca3",
   "source": "docs/specs/telemetry.md#appendix-b-benchmark-schema",
   "generated_by": "scripts/gen_specs.py (make specs); do not edit",
   "owned_namespaces": [
@@ -67,6 +67,26 @@
       "type": "double (g)",
       "challenges": [
         "UC-102"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway.cardinality_bomb",
+      "kind": "span",
+      "on": "CONSUMER child of the match's game_started event span, with the series target and the series the case's collector accepted (\u00a73.5)",
+      "type": null,
+      "challenges": [
+        "UC-106"
+      ],
+      "status": "stable"
+    },
+    {
+      "key": "stowaway_cardinality_bomb",
+      "kind": "metric",
+      "on": "gauge {serial, swing_id, game_id}, one series per synthetic swing, every 10 s during a match; gateway only, never VictoriaMetrics (\u00a71.1, \u00a73.5)",
+      "type": "double (g)",
+      "challenges": [
+        "UC-106"
       ],
       "status": "stable"
     },
