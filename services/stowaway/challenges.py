@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 
 from opentelemetry import metrics, trace
+from opentelemetry.sdk.metrics.export import MetricExporter
 from opentelemetry.trace import SpanKind
 
 from lib.challenge_flags import ATTR_NAME as ATTR_CHALLENGE_NAME
@@ -81,7 +82,7 @@ class Run:
             await asyncio.wait_for(self.match.ended.wait(), self.tick_s)
 
 
-def _match_attributes(run: Run, settings: Settings) -> dict:
+def match_attributes(run: Run, settings: Settings) -> dict:
     return {
         SYNTHETIC_ATTR: True,
         "game.id": run.match.game_id,
@@ -133,7 +134,7 @@ class SpanRounds:
     async def _pad(self, run: Run) -> str:
         settings = run.current()
         target = settings.span_target
-        attributes = _match_attributes(run, settings)
+        attributes = match_attributes(run, settings)
         attributes["stowaway.span_target"] = target
         padding = self._tracer.start_span(
             SPAN_PADDING, context=run.match.context, kind=SpanKind.CONSUMER, attributes=attributes
@@ -232,7 +233,7 @@ class SwingDensity:
 
     async def run(self, run: Run) -> str:
         settings = run.current()
-        attributes = _match_attributes(run, settings)
+        attributes = match_attributes(run, settings)
         attributes["stowaway.swing.players"] = swing_players(settings.intensity)
         span = self._tracer.start_span(
             SPAN_SWING, context=run.match.context, kind=SpanKind.CONSUMER, attributes=attributes
@@ -271,13 +272,22 @@ class NotImplementedChallenge:
             await run.tick()
 
 
-NOT_IMPLEMENTED = ("cardinality-bomb", "hostile-wifi", "clock-skew")
+NOT_IMPLEMENTED = ("hostile-wifi", "clock-skew")
 
 
-def build_generators(tracer: trace.Tracer | None = None, meter: metrics.Meter | None = None) -> dict:
+def build_generators(
+    tracer: trace.Tracer | None = None,
+    meter: metrics.Meter | None = None,
+    bomb_exporter: Callable[[], MetricExporter] | None = None,
+) -> dict:
+    # bomb.py builds on Run and match_attributes of this module.
+    from services.stowaway.bomb import CardinalityBomb
+
+    bomb = CardinalityBomb(bomb_exporter, tracer) if bomb_exporter else CardinalityBomb(tracer=tracer)
     generators: dict = {
         SpanRounds.name: SpanRounds(tracer),
         SwingDensity.name: SwingDensity(SwingGauge(meter), tracer),
+        CardinalityBomb.name: bomb,
     }
     for name in NOT_IMPLEMENTED:
         generators[name] = NotImplementedChallenge(name)

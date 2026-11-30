@@ -302,6 +302,13 @@ processors:
       - '"${env:ORANGECASE_SYNTHETIC_IN_CASE:-false}" != "true" and datapoint.attributes["orangecase.synthetic"] == true'
       - '"${env:ORANGECASE_SYNTHETIC_IN_CASE:-false}" != "true" and datapoint.attributes["orangecase.synthetic"] == "true"'
 
+  # stowaway's cardinality bomb never reaches VictoriaMetrics, whatever the
+  # in-case switch (UC-106 BR-008, NFR-063); only the gateway gets it.
+  filter/cardinality_bomb:
+    error_mode: ignore
+    metric_conditions:
+      - metric.name == "stowaway_cardinality_bomb"
+
   # Batch for the agent's log events: a phase start reaches it about 2 s after
   # the span opened (SDK up to 1 s + 1 s here), not the shared 5 s logs batch.
   batch/agent_events:
@@ -426,7 +433,7 @@ service:
     # VictoriaMetrics here, the agent in its twin metrics/agent (as traces).
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, filter/synthetic_in_case, batch/fast, resource]
+      processors: [memory_limiter, filter/cardinality_bomb, filter/synthetic_in_case, batch/fast, resource]
       exporters: [prometheus_remote_write]
 
     metrics/agent:

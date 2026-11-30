@@ -1191,9 +1191,9 @@ observability:
     read_by: [stowaway, lib, game-coordinator]
     reload: live
     note: >-
-      The challenge whose synthetic load `stowaway` generates (UC-106 BR-006): `span-rounds` and
-      `swing-density` have generators, `cardinality-bomb`, `hostile-wifi` and `clock-skew` are
-      selectable but emit nothing yet. Read at each match start and every 200 ms while a generator
+      The challenge whose synthetic load `stowaway` generates (UC-106 BR-006): `span-rounds`,
+      `swing-density` and `cardinality-bomb` (BR-008) have generators, `hostile-wifi` and
+      `clock-skew` are selectable but emit nothing yet. Read at each match start and every 200 ms while a generator
       runs; a change ends the generator (`challenge_change`). A challenge flag (§1.4): the game
       coordinator watches it every gameplay frame, so a flip shows on the match trace, and reads it
       once when a game root starts: `span-rounds` makes the game a span round that takes the
@@ -1210,7 +1210,8 @@ observability:
     read_by: [stowaway]
     reload: live
     note: >-
-      Multiplier of each generator's rate (500 padding spans/s, 4 swing players at 1.0), clamped
+      Multiplier of each generator's rate (500 padding spans/s, 4 swing players, 2500 bomb series
+      per match at 1.0; the bomb reads it at match start), clamped
       to [0, 4] (`INTENSITY_CEILING`, UC-106 BR-004) until the collector's CPU at maximum is measured
       on the stage Pi (NFR-062). Traces' sampling is not this flag.
   stowaway.mode:

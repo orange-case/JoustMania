@@ -191,6 +191,9 @@ def test_no_other_pipeline_exports_to_the_gateway(merged):
     assert users == set(GATEWAY_PIPELINES)
 
 
+IN_CASE_ONLY_FILTERS = ("filter/synthetic_in_case", "filter/cardinality_bomb")
+
+
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 @pytest.mark.parametrize(("pipeline", "twin"), sorted(GATEWAY_PIPELINES.items()))
 def test_gateway_pipeline_reuses_the_processors_of_its_in_case_twin(
@@ -199,12 +202,12 @@ def test_gateway_pipeline_reuses_the_processors_of_its_in_case_twin(
     """The gateway gets the same data as the in-case backend: same processors, in the same
     order, memory limiter first and a batch processor of its own between it and the exporter.
     `logs/gateway` adds only the agent-only filter, before its batch (UC-100 BR-012). The
-    twin's in-case synthetic filter is the one processor the gateway leaves out: it always
-    gets synthetic telemetry (UC-041 BR-011)."""
+    twin's in-case filters are the processors the gateway leaves out: it always gets
+    synthetic telemetry (UC-041 BR-011), the cardinality bomb included (UC-106 BR-008)."""
     pipelines = merged["service"]["pipelines"]
     processors = pipelines[pipeline]["processors"]
     twin_processors = [
-        p for p in pipelines[twin]["processors"] if p != "filter/synthetic_in_case"
+        p for p in pipelines[twin]["processors"] if p not in IN_CASE_ONLY_FILTERS
     ]
     if pipeline == "logs/gateway":
         assert processors.index(AGENT_ONLY) < processors.index("batch")

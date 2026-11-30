@@ -7,7 +7,7 @@ import os
 
 from opentelemetry import metrics, trace
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.export import MetricExporter, MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanProcessor
@@ -32,13 +32,24 @@ def synthetic_resource() -> Resource:
     return get_otel_resource().merge(Resource({SYNTHETIC_ATTR: True}))
 
 
+def otlp_target(endpoint: str | None = None) -> str:
+    return endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_ENDPOINT)
+
+
+def otlp_metric_exporter(endpoint: str | None = None) -> MetricExporter:
+    from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+
+    target = otlp_target(endpoint)
+    return OTLPMetricExporter(endpoint=target, insecure=not target.startswith("https://"))
+
+
 def init_providers(
     endpoint: str | None = None,
     span_processor: SpanProcessor | None = None,
     metric_reader: MetricReader | None = None,
 ) -> tuple[TracerProvider, MeterProvider]:
     """Install the synthetic providers globally (tests pass an in-memory processor and reader)."""
-    target = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_ENDPOINT)
+    target = otlp_target(endpoint)
     resource = synthetic_resource()
     if span_processor is None:
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -50,11 +61,8 @@ def init_providers(
             schedule_delay_millis=SPAN_FLUSH_MS,
         )
     if metric_reader is None:
-        from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
-
         metric_reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint=target, insecure=not target.startswith("https://")),
-            export_interval_millis=METRIC_EXPORT_MS,
+            otlp_metric_exporter(target), export_interval_millis=METRIC_EXPORT_MS
         )
     tracer_provider = TracerProvider(resource=resource)
     tracer_provider.add_span_processor(span_processor)
