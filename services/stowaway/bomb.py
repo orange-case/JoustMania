@@ -15,6 +15,7 @@ from opentelemetry.sdk.metrics.export import (
     MetricsData,
     PeriodicExportingMetricReader,
 )
+from opentelemetry.sdk.metrics.view import View
 from opentelemetry.trace import SpanKind
 
 from services.stowaway.challenges import STOP_MATCH_END, Run, match_attributes
@@ -32,6 +33,8 @@ CONTROLLERS = 16
 RAMP_S = 60.0
 EXPORT_S = 10.0
 SHUTDOWN_TIMEOUT_MS = 15_000
+# The SDK's own default (2000 series per metric since 1.45.2) would fold the rest into one overflow point.
+CARDINALITY_LIMIT = MAX_SERIES + 1
 
 
 def series_target(intensity: float) -> int:
@@ -52,23 +55,31 @@ def series_attributes(game_id: str, index: int) -> dict:
     }
 
 
+def bomb_views() -> list[View]:
+    try:
+        return [View(instrument_name=METRIC_BOMB, aggregation_cardinality_limit=CARDINALITY_LIMIT)]
+    except TypeError:
+        # An SDK without cardinality limits keeps every series anyway.
+        return []
+
+
 def swing_peak(index: int) -> float:
     return 1.0 + 2.0 * ((index * 0.6180339887) % 1.0)
 
 
 class CountingMetricExporter(MetricExporter):
-    """Counts the distinct bomb series of exports that returned SUCCESS."""
+    """Counts the distinct bomb series of exports the receiver (the case's collector) accepted."""
 
     def __init__(self, exporter: MetricExporter) -> None:
         super().__init__()
         self._exporter = exporter
         self._lock = threading.Lock()
-        self._sent: set[frozenset] = set()
+        self._exported: set[frozenset] = set()
 
     @property
-    def sent(self) -> int:
+    def exported(self) -> int:
         with self._lock:
-            return len(self._sent)
+            return len(self._exported)
 
     def export(self, metrics_data: MetricsData, timeout_millis: float = 10_000, **kwargs) -> MetricExportResult:
         result = self._exporter.export(metrics_data, timeout_millis=timeout_millis, **kwargs)
@@ -80,9 +91,10 @@ class CountingMetricExporter(MetricExporter):
                 for metric in scope.metrics
                 if metric.name == METRIC_BOMB
                 for point in metric.data.data_points
+                if "serial" in point.attributes
             ]
             with self._lock:
-                self._sent.update(keys)
+                self._exported.update(keys)
         return result
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
@@ -128,6 +140,7 @@ class BombExport:
         self.counter = CountingMetricExporter(exporter)
         self.provider = MeterProvider(
             resource=synthetic_resource(),
+            views=bomb_views(),
             metric_readers=[PeriodicExportingMetricReader(self.counter, export_interval_millis=export_s * 1000)],
             shutdown_on_exit=False,
         )
@@ -172,9 +185,14 @@ class CardinalityBomb:
                 await asyncio.to_thread(export.close)
             except Exception as e:
                 logger.warning("stowaway: cardinality bomb export shutdown failed: %s", e)
-            sent = export.counter.sent
-            span.set_attribute("stowaway.bomb.series_sent", sent)
+            exported = export.counter.exported
+            span.set_attribute("stowaway.bomb.series_exported", exported)
             span.set_attribute("stowaway.stop_reason", reason)
             span.end()
-            logger.info("stowaway: game %s, cardinality bomb sent %d of %d series", run.match.game_id, sent, target)
+            logger.info(
+                "stowaway: game %s, cardinality bomb: %d of %d series accepted by the case's collector",
+                run.match.game_id,
+                exported,
+                target,
+            )
         return reason

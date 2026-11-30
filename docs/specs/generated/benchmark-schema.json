@@ -1,7 +1,7 @@
 {
   "schema": "orangecase-telemetry",
   "version": "1.0.0",
-  "digest": "d63c342b0fb0193ac4a953d8274744365bb4c0cb8ed698f561f1cb68350a288b",
+  "digest": "032ef835e42806aaea32c1dd334e4a3664d48b43189858fc6d935c3168bb2ca3",
   "source": "docs/specs/telemetry.md#appendix-b-benchmark-schema",
   "generated_by": "scripts/gen_specs.py (make specs); do not edit",
   "owned_namespaces": [
@@ -73,7 +73,7 @@
     {
       "key": "stowaway.cardinality_bomb",
       "kind": "span",
-      "on": "CONSUMER child of the match's game_started event span, with the series target and the series sent (\u00a73.5)",
+      "on": "CONSUMER child of the match's game_started event span, with the series target and the series the case's collector accepted (\u00a73.5)",
       "type": null,
       "challenges": [
         "UC-106"

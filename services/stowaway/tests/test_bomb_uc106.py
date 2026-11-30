@@ -14,6 +14,7 @@ from services.stowaway.bomb import (
     BombGauge,
     CardinalityBomb,
     CountingMetricExporter,
+    bomb_views,
     series_attributes,
     series_due,
     series_target,
@@ -125,8 +126,33 @@ async def test_the_bomb_sends_its_series_and_reports_the_count(spans):
     assert span.attributes[SYNTH] is True
     assert span.attributes["orangecase.challenge.name"] == "cardinality-bomb"
     assert span.attributes["stowaway.bomb.series_target"] == 25
-    assert span.attributes["stowaway.bomb.series_sent"] == 25
+    assert span.attributes["stowaway.bomb.series_exported"] == 25
     assert span.attributes["stowaway.stop_reason"] == STOP_MATCH_END
+
+
+@pytest.mark.uc("UC-106", flow="main", steps=[4, 5], br=["BR-008"], cond=["Post-S-2"])
+async def test_more_series_than_the_sdk_default_limit_all_reach_the_exporter(spans):
+    """Above 2000 series (the SDK's default limit since 1.45.2) none folds into an overflow point."""
+    exporter = RecordingExporter()
+    flags = FlagState(enabled=True, challenge="cardinality-bomb", intensity=1.0)
+    _, match, task = _start(spans, flags, exporter, export_s=0.05)
+    await asyncio.sleep(0.5)
+    match.ended.set()
+    await asyncio.wait_for(task, 10.0)
+
+    points = [p for _, p in exporter.points()]
+    assert not [p for p in points if "otel.metric.overflow" in p.attributes]
+    keys = {(p.attributes["serial"], p.attributes["swing_id"]) for p in points}
+    assert len(keys) == 2500
+    assert _bomb_span(spans).attributes["stowaway.bomb.series_exported"] == 2500
+
+
+def test_the_view_lifts_the_limit_above_the_bomb_where_the_sdk_has_one():
+    views = bomb_views()
+    if views:
+        (view,) = views
+        assert view._aggregation_cardinality_limit == bomb.MAX_SERIES + 1
+        assert view._instrument_name == METRIC_BOMB
 
 
 @pytest.mark.uc("UC-106", flow="A1", br=["BR-003", "BR-008"])
@@ -159,7 +185,7 @@ async def test_series_of_a_failed_export_are_not_counted(spans):
     match.ended.set()
     await asyncio.wait_for(task, 5.0)
     assert exporter.points()
-    assert _bomb_span(spans).attributes["stowaway.bomb.series_sent"] == 0
+    assert _bomb_span(spans).attributes["stowaway.bomb.series_exported"] == 0
 
 
 def test_a_stopped_gauge_reports_nothing(metric_reader):
@@ -174,6 +200,6 @@ def test_a_stopped_gauge_reports_nothing(metric_reader):
 def test_the_counter_passes_shutdown_through():
     inner = RecordingExporter()
     counter = CountingMetricExporter(inner)
-    assert counter.sent == 0
+    assert counter.exported == 0
     counter.shutdown()
     assert inner.shut_down
