@@ -64,6 +64,7 @@ to 4 are the source of truth, and code and tests follow from them. Change the sp
 | [agent-act-runbook.md](agent-act-runbook.md) | Take the agent from inert to acting |
 | [agent-shadow-realism-runbook.md](agent-shadow-realism-runbook.md) | Compare shadow games with real games (read-only) and run the shadow-to-real correlation study behind the validity bar (#1017) |
 | [agent-dry-run-runbook.md](agent-dry-run-runbook.md) | Run the experiment loop as a dry run |
+| [stowaway-dataset-runbook.md](stowaway-dataset-runbook.md) | Record a reference dataset on the case and replay it with `stowaway replay` (UC-107, #2582) |
 | [agent-trace-viz.md](agent-trace-viz.md) | Show agent traces on stage |
 | [talk/two-standards-runbook.md](talk/two-standards-runbook.md) | Run the "Two Standards Walk Into an Agent" talk (with `scripts/talk-preflight.sh`) |
 | [talk/stage-test-checklist.md](talk/stage-test-checklist.md) | Hardware test checklist for the stage Pi on the real power bank (#1465) |

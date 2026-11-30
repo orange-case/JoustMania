@@ -1,0 +1,44 @@
+# Overlay that records a reference dataset (#2582, UC-107 BR-007, FR-290).
+#
+# Loaded as a second --config after config.yaml (docker-compose.record.yml).
+# Maps merge and lists replace, so this file only ADDS map keys: one exporter
+# and three pipelines. The in-case pipelines (Jaeger, VictoriaMetrics, agent)
+# are unchanged. tests/contract/test_stowaway_replay_uc107.py checks the merge.
+#
+# Each pipeline reuses the processors of its gateway twin (config.gateway.yaml)
+# except filter/gateway_agent_only: a dataset keeps the agent's log events, and
+# a replay marks them synthetic, so the agent drops them (telemetry.md §1.1).
+# Its batch is batch/record instead: stowaway record (compose service
+# stowaway-record) writes each request as one line of OTLP/JSON and refuses a
+# request above 4 MiB (413, dropped here), so requests stay small and one at a
+# time.
+
+processors:
+  batch/record:
+    timeout: 2s
+    send_batch_size: 512
+    send_batch_max_size: 1024
+
+exporters:
+  otlp_http/record:
+    endpoint: http://stowaway-record:4318
+    encoding: json
+    compression: none
+    timeout: 10s
+    sending_queue:
+      num_consumers: 1
+
+service:
+  pipelines:
+    traces/record:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/grpc_health, batch/record, resource]
+      exporters: [otlp_http/record]
+    metrics/record:
+      receivers: [otlp]
+      processors: [memory_limiter, batch/record, resource]
+      exporters: [otlp_http/record]
+    logs/record:
+      receivers: [otlp]
+      processors: [memory_limiter, batch/record, resource]
+      exporters: [otlp_http/record]

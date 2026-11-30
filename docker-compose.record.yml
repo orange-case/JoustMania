@@ -1,0 +1,32 @@
+# Opt-in: record a reference dataset for `stowaway replay` (#2582, UC-107 BR-007, FR-290).
+#
+# Switches on the stowaway-record service of docker-compose.yml and loads
+# services/otel-collector/config.record.yaml on top of config.yaml, so the
+# collector sends every OTLP request it receives to stowaway-record, which
+# writes it to the named volume stowaway-datasets. The in-case pipelines are
+# unchanged. This file replaces the collector's command, so do not combine it
+# with docker-compose.gateway.yml. Step by step: docs/stowaway-dataset-runbook.md.
+#
+#   export STOWAWAY_RECORD_DATASET=gm-01
+#   docker compose -f docker-compose.yml -f docker-compose.record.yml up -d
+#   ... play the matches ...
+#   docker compose -f docker-compose.yml -f docker-compose.record.yml stop stowaway-record
+services:
+  stowaway-record:
+    profiles: !reset []
+    command: ["record", "--dataset", "${STOWAWAY_RECORD_DATASET:?set STOWAWAY_RECORD_DATASET, e.g. gm-01}"]
+  otel-collector:
+    # Replaces the base command: the base --config first, then the overlay.
+    command:
+      - "--config=/etc/otel-collector-config.yaml"
+      - "--config=/etc/otel-collector-config.record.yaml"
+    volumes:
+      - ./services/otel-collector/config.record.yaml:/etc/otel-collector-config.record.yaml:ro
+    depends_on:
+      stowaway-record:
+        condition: service_started
+  stowaway:
+    environment:
+      - STOWAWAY_DATASET_DIR=/var/lib/stowaway/datasets
+    volumes:
+      - stowaway-datasets:/var/lib/stowaway/datasets

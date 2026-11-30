@@ -44,7 +44,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="development only, needs --endpoint: ignore flagd, the options apply and Ctrl-C is the kill switch",
     )
     sub.add_parser("uplink-proxy", help="the cuttable uplink of the hostile-wifi challenge (compose service uplink)")
+    add_dataset_commands(sub)
     return parser
+
+
+def add_dataset_commands(sub) -> None:
+    """``replay`` and ``record`` (UC-107 BR-006, BR-007)."""
+    from services.stowaway.replay import PACE_REALTIME, PACES
+
+    replay = sub.add_parser("replay", help="re-send a reference dataset to the case's collector, shifted to now")
+    replay.add_argument("--dataset", required=True, help="dataset name (a directory in the dataset directory)")
+    replay.add_argument("--pace", choices=PACES, default=PACE_REALTIME, help="realtime (default) or burst")
+    replay.add_argument("--dataset-dir", help="default: STOWAWAY_DATASET_DIR, else the image's datasets")
+    replay.add_argument("--endpoint", help="OTLP/HTTP endpoint for development (default: the case's collector)")
+    replay.add_argument(
+        "--no-flagd",
+        action="store_true",
+        help="development only, needs --endpoint: no kill switch flag and no match check; Ctrl-C stops",
+    )
+    record = sub.add_parser("record", help="write what the collector's record exporter sends as a dataset")
+    record.add_argument("--dataset", required=True, help="name of the new dataset")
+    record.add_argument("--dataset-dir", help="default: STOWAWAY_DATASET_DIR, else the image's datasets")
+    record.add_argument("--port", type=int, default=4318)
+    record.add_argument("--flag", action="append", default=[], metavar="KEY=VALUE", help="a flag in effect (repeat)")
+    record.add_argument("--backend", default=os.getenv("STOWAWAY_RECORD_BACKEND", ""), help="the agent's backend")
+    record.add_argument("--model", default=os.getenv("STOWAWAY_RECORD_MODEL", ""), help="the agent's model")
+    record.add_argument("--note", default=os.getenv("STOWAWAY_RECORD_NOTE", ""), help="free text for the manifest")
 
 
 def _outage_seconds(value: str) -> float:
@@ -64,8 +89,13 @@ def _finite(value: str) -> float:
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "run" and args.no_flagd and not args.endpoint:
+    if args.command in ("run", "replay") and args.no_flagd and not args.endpoint:
         parser.error("--no-flagd is only allowed with --endpoint (the case's kill switch is a flag)")
+    if args.command == "record":
+        flags = [*filter(None, os.getenv("STOWAWAY_RECORD_FLAGS", "").split(",")), *args.flag]
+        if any("=" not in flag for flag in flags):
+            parser.error("--flag and STOWAWAY_RECORD_FLAGS take KEY=VALUE")
+        args.flags = {key: value for key, _, value in (flag.strip().partition("=") for flag in flags)}
     return args
 
 
@@ -138,10 +168,92 @@ async def uplink_proxy() -> None:
     await run_proxy(os.getenv("ORANGECASE_GATEWAY_HOST", ""), stop)
 
 
+async def replay(args: argparse.Namespace) -> int:
+    from services.stowaway.dataset import DatasetError, resolve
+    from services.stowaway.replay import (
+        EXIT_CODES,
+        INVALID,
+        Replay,
+        dataset_dir,
+        log_report,
+        post_otlp,
+        replay_endpoint,
+    )
+
+    try:
+        path = resolve(dataset_dir(args.dataset_dir), args.dataset)
+    except DatasetError as e:
+        path, error = None, str(e)
+    if path is None:
+        logger.error("replay: %s", error)
+        return EXIT_CODES[INVALID]
+    endpoint = replay_endpoint(args.endpoint)
+    channel = None
+    real_match = None
+    if not args.no_flagd:
+        from lib.grpc_utils import create_channel
+        from proto import game_coordinator_pb2_grpc
+        from services.stowaway.players import real_match_running
+
+        addr = f"{os.getenv('GAME_COORDINATOR_HOST', 'game-coordinator')}:{os.getenv('GAME_COORDINATOR_PORT', '50053')}"
+        channel = create_channel(addr, enable_tracing=False, enable_metrics=False)
+        coordinator = game_coordinator_pb2_grpc.GameCoordinatorServiceStub(channel)
+
+        async def real_match() -> bool:
+            return await real_match_running(coordinator)
+
+    # --no-flagd: the kill switch reads on; Ctrl-C stops.
+    settings = SettingsSource(read=lambda: Settings(enabled=True)) if args.no_flagd else SettingsSource()
+    try:
+        report = await Replay(
+            path,
+            settings,
+            lambda signal_name, body: post_otlp(endpoint, signal_name, body),
+            real_match,
+            pace=args.pace,
+        ).run()
+    finally:
+        if channel is not None:
+            await channel.close()
+    log_report(report)
+    return report.exit_code
+
+
+def record(args: argparse.Namespace) -> int:
+    import threading
+
+    from services.stowaway.dataset import DatasetError
+    from services.stowaway.record import Recorder, serve
+    from services.stowaway.replay import EXIT_CODES, INVALID, dataset_dir
+
+    try:
+        recorder = Recorder(
+            dataset_dir(args.dataset_dir), args.dataset, args.flags, args.backend, args.model, args.note
+        )
+    except DatasetError as e:
+        recorder, error = None, str(e)
+    if recorder is None:
+        logger.error("record: %s", error)
+        return EXIT_CODES[INVALID]
+    server = serve(recorder, port=args.port)
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    stop.wait()
+    server.shutdown()
+    server.server_close()
+    recorder.finish()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     os.environ.setdefault("OTEL_SERVICE_NAME", "stowaway")
     args = parse(argv)
+    if args.command == "replay":
+        return asyncio.run(replay(args))
+    if args.command == "record":
+        return record(args)
     asyncio.run(uplink_proxy() if args.command == "uplink-proxy" else run(args))
     return 0
 

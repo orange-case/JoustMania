@@ -632,6 +632,8 @@ services:
   # own (STOWAWAY_CPUSET, default the Pi 5's last core), cpus 1.0, 256m, killed
   # first under memory pressure. The command line:
   #   docker compose --profile stowaway run --rm stowaway run --challenge span-rounds
+  # A reference dataset (UC-107, docs/stowaway-dataset-runbook.md):
+  #   docker compose --profile stowaway run --rm stowaway replay --dataset <name>
   stowaway:
     profiles:
       - stowaway
@@ -652,6 +654,8 @@ services:
       - GAME_COORDINATOR_HOST=game-coordinator
       - GAME_COORDINATOR_PORT=50053
       - MOCK_CONTROLLER_ADDR=controller-manager:50062
+      # stowaway replay (UC-107): OTLP/HTTP JSON to the same collector
+      - STOWAWAY_REPLAY_ENDPOINT=http://otel-collector:4318
     depends_on:
       flagd:
         condition: service_started
@@ -694,6 +698,44 @@ services:
       resources:
         limits:
           memory: 64m
+          cpus: '0.25'
+    logging: *default-logging
+
+  # Records a reference dataset for `stowaway replay` (#2582, UC-107 BR-007):
+  # an OTLP/HTTP JSON receiver that writes every request to the named volume
+  # stowaway-datasets. docker-compose.record.yml switches it on and points the
+  # collector's record exporter at it; nothing else sends to it.
+  stowaway-record:
+    profiles:
+      - record
+    image: ${IMAGE_PREFIX:-ghcr.io/orange-case/joustmania}/stowaway:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: services/stowaway/Dockerfile
+    container_name: joustmania-stowaway-record
+    command: ["record", "--dataset", "${STOWAWAY_RECORD_DATASET:-unnamed}"]
+    environment:
+      - STOWAWAY_DATASET_DIR=/var/lib/stowaway/datasets
+      - STOWAWAY_RECORD_FLAGS=${STOWAWAY_RECORD_FLAGS:-}
+      - STOWAWAY_RECORD_BACKEND=${STOWAWAY_RECORD_BACKEND:-}
+      - STOWAWAY_RECORD_MODEL=${STOWAWAY_RECORD_MODEL:-}
+      - STOWAWAY_RECORD_NOTE=${STOWAWAY_RECORD_NOTE:-}
+    expose:
+      - "4318"
+    volumes:
+      - stowaway-datasets:/var/lib/stowaway/datasets
+    networks:
+      - joustmania
+    # The manifest is written on SIGTERM (`stop`); after a crash it continues the partial recording.
+    restart: unless-stopped
+    stop_grace_period: 30s
+    oom_score_adj: 500
+    cpuset: "${STOWAWAY_CPUSET:-3}"
+    deploy:
+      resources:
+        limits:
+          # One request of at most 4 MiB at a time, parsed (UC-107 BR-007).
+          memory: 128m
           cpus: '0.25'
     logging: *default-logging
 
@@ -982,6 +1024,8 @@ networks:
 volumes:
   # Flag service admin state (D10): only admin values written with persist.
   flag-service-state:
+  # stowaway reference datasets (UC-107 BR-007): written by stowaway-record.
+  stowaway-datasets:
   victoria-metrics-data:
   grafana-data:
   jaeger-data:
