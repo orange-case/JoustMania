@@ -51,6 +51,15 @@ STOP_ERROR = "error"
 _BUSY_STATES = frozenset({gc_pb2.STARTING, gc_pb2.RUNNING})
 
 
+async def real_match_running(coordinator) -> bool:
+    """Fails closed: an unreachable coordinator counts as a running real match."""
+    try:
+        resp = await coordinator.GetGameState(gc_pb2.GetGameStateRequest(), timeout=RPC_TIMEOUT_S)
+    except Exception:
+        return True
+    return resp.success and resp.game_info.state in _BUSY_STATES
+
+
 class PatternPlayers:
     def __init__(
         self,
@@ -75,12 +84,7 @@ class PatternPlayers:
         self._primary_check_s = primary_check_s
 
     async def real_match_running(self) -> bool:
-        """Fails closed: an unreachable coordinator counts as a running real match."""
-        try:
-            resp = await self._gc.GetGameState(gc_pb2.GetGameStateRequest(), timeout=RPC_TIMEOUT_S)
-        except Exception:
-            return True
-        return resp.success and resp.game_info.state in _BUSY_STATES
+        return await real_match_running(self._gc)
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():

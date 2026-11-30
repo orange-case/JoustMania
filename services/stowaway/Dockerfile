@@ -28,6 +28,10 @@ RUN uv pip install --system --require-hashes --only-binary :all: -r /tmp/require
 # The workspace's own packages from this checkout (proto, lib, stowaway) must build; no third-party code runs.
 RUN uv pip install --system --no-deps -e proto/ -e lib/ -e services/stowaway/ # NOSONAR
 
+# The mount point of the stowaway-datasets volume (docker-compose.record.yml, UC-107 BR-007):
+# a new named volume takes its owner, so nonroot can write recordings.
+RUN mkdir -p /out/datasets
+
 # Runtime stage - Chainguard python (glibc, Python 3.14), same digest as the other Python services.
 FROM cgr.dev/chainguard/python:latest@sha256:678e879909418cd070927d0ba1ed018be98d43929db2457c37b9b9764703678c
 
@@ -43,6 +47,7 @@ COPY --from=builder /app/pyproject.toml /app/
 COPY proto/ /app/proto/
 COPY lib/ /app/lib/
 COPY services/stowaway/ /app/services/stowaway/
+COPY --from=builder --chown=65532:65532 /out/datasets /var/lib/stowaway/datasets
 
 ENV PYTHONPATH=/app
 ENV PYTHONDONTWRITEBYTECODE=0

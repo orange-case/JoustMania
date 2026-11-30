@@ -1,0 +1,42 @@
+{
+  "format": "stowaway.reference_dataset",
+  "format_version": 1,
+  "name": "mini",
+  "recorded_at": "2025-11-24T16:00:03+00:00",
+  "start_unix_nano": 1764000000000000000,
+  "end_unix_nano": 1764000003000000000,
+  "schema_version": "1.0.0",
+  "matches": [
+    {
+      "game_id": "g-mini-1",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "kind": "real"
+    }
+  ],
+  "flags": {
+    "agent.decision.backend": "rules",
+    "agent.interventions_allowed": "false"
+  },
+  "agent": {
+    "backend": "rules",
+    "model": ""
+  },
+  "notes": "Synthetic fixture for the replay tests (one short match, all three signals); not a recording of the case.",
+  "signals": {
+    "traces": {
+      "file": "traces.jsonl",
+      "requests": 3,
+      "items": 4
+    },
+    "metrics": {
+      "file": "metrics.jsonl",
+      "requests": 1,
+      "items": 3
+    },
+    "logs": {
+      "file": "logs.jsonl",
+      "requests": 1,
+      "items": 2
+    }
+  }
+}

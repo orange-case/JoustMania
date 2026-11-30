@@ -79,6 +79,7 @@ rectangle "JoustMania" {
         usecase "UC-104\nGenerate the Game Dashboard with a Backend's Assistant" as UC104
         usecase "UC-105\nFind What the Game Master Cost" as UC105
         usecase "UC-106\nRun Synthetic Load with stowaway" as UC106
+        usecase "UC-107\nReplay a Reference Dataset" as UC107
     }
 }
 
@@ -177,6 +178,10 @@ operator --> UC106
 UC106 --> gateway
 UC103 ..> UC106 : <<include>>
 UC104 ..> UC106 : <<include>>
+presenter --> UC107
+operator --> UC107
+UC107 --> gateway
+UC107 ..> UC106 : <<include>>
 presenter --> UC035
 agent --> UC070
 player --> UC070

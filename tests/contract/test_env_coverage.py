@@ -125,6 +125,23 @@ ALLOWLIST: dict[tuple[str, str], str] = {
         "stowaway",
         "ORANGECASE_GATEWAY_HOST",
     ): "read only by `stowaway uplink-proxy`, the compose service uplink, which sets it",
+    # ---- stowaway: recording a reference dataset (#2582, UC-107 BR-007) ----
+    (
+        "stowaway",
+        "STOWAWAY_RECORD_FLAGS",
+    ): "manifest metadata read only by `stowaway record` (UC-107 BR-007); unset = empty",
+    (
+        "stowaway",
+        "STOWAWAY_RECORD_BACKEND",
+    ): "manifest metadata read only by `stowaway record` (UC-107 BR-007); unset = empty",
+    (
+        "stowaway",
+        "STOWAWAY_RECORD_MODEL",
+    ): "manifest metadata read only by `stowaway record` (UC-107 BR-007); unset = empty",
+    (
+        "stowaway",
+        "STOWAWAY_RECORD_NOTE",
+    ): "manifest metadata read only by `stowaway record` (UC-107 BR-007); unset = empty",
 }
 
 
