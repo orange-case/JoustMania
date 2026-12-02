@@ -30,6 +30,7 @@ import { fetchStageSettings } from "./stageSettings.js";
 import { createPoller } from "./poller.js";
 import { redirectToLatest } from "./latest.js";
 import { isStageView, startStageView } from "./stageView.js";
+import { isGameView, startGameView } from "./gameRecapView.js";
 import { PageGate } from "./pageGate.js";
 import { EmbedGate, VisibilityGate } from "./visibilityGate.js";
 import { ShieldStore } from "./shield.js";
@@ -621,6 +622,8 @@ async function handleStopGame() {
 
 // Start the app
 // `/?view=stage` is the talk's full-screen stage view (UC-035 A8, #2721); `/?latest=retro` and
-// friends open the newest agent span in Jaeger instead (#2717).
+// friends open the newest agent span in Jaeger instead (#2717); `/?view=game` recaps the
+// newest game from its trace (UC-035 A9).
 if (isStageView(window.location.search)) await startStageView();
+else if (isGameView(window.location.search)) await startGameView();
 else if (!(await redirectToLatest())) await init();
