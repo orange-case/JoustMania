@@ -69,12 +69,16 @@ export const NAMES_QUERY =
   'topk by (serial) (1, controller_info unless on(serial) controller_backend_info{backend="mock"})';
 
 export const accelQuery = (windowS: number): string => `controller_accel_magnitude[${windowS}s]`;
+// Raw samples, one series per game: a max() across games lets a game that just
+// ended (still inside the lookback) hide the new game's line. lineFrom keeps the
+// newest game.
 export const warningQuery = (windowS: number): string =>
-  `max(game_effective_warning_threshold{game_kind=~"real|primary"})[${windowS}s:1s]`;
+  `game_effective_warning_threshold{game_kind=~"real|primary"}[${windowS}s]`;
 export const deathQuery = (windowS: number): string =>
-  `max(game_effective_death_threshold{game_kind=~"real|primary"})[${windowS}s:1s]`;
-export const aliveQuery = (windowS: number): string =>
-  `max by (serial) (game_player_alive{game_kind=~"real|primary"})[${windowS}s:500ms]`;
+  `game_effective_death_threshold{game_kind=~"real|primary"}[${windowS}s]`;
+// game_player_alive has no game_kind label (serial, game_id only); one series per
+// (game, serial). Shadow bots are mock serials, which no player line matches.
+export const aliveQuery = (windowS: number): string => `game_player_alive[${windowS}s]`;
 
 /** A Prometheus API answer: an instant vector or a matrix (range selector, subquery). */
 export interface PromAnswer {
@@ -138,9 +142,15 @@ export function playersFrom(answer: PromAnswer | null, names: Map<string, string
   return [...bySerial.values()].sort((a, b) => a.name.localeCompare(b.name) || a.serial.localeCompare(b.serial));
 }
 
-/** The single series of a max() subquery. */
+/** One line from per-game series: from its first sample on, a newer game replaces the older. */
 export function lineFrom(answer: PromAnswer | null): Pt[] {
-  return pointsOf(answer?.data?.result?.[0]?.values);
+  const series = (answer?.data?.result ?? [])
+    .map((r) => pointsOf(r.values))
+    .filter((pts) => pts.length > 0)
+    .sort((a, b) => a[0].t - b[0].t);
+  let line: Pt[] = [];
+  for (const pts of series) line = [...line.filter((p) => p.t < pts[0].t), ...pts];
+  return line;
 }
 
 /** The moments a player went out: their alive state turned from 1 to 0. */

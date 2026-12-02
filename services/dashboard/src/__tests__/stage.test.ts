@@ -59,7 +59,7 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     const q = new URL(urls[0], "http://pi").searchParams;
     expect([...q.keys()].sort()).toEqual(["nocache", "query"]);
     expect(q.get("query")).toBe("controller_accel_magnitude[60s]");
-    expect(aliveQuery(60)).toContain("[60s:500ms]");
+    expect(aliveQuery(60)).toBe("game_player_alive[60s]");
     expect(NAMES_QUERY).toContain('backend="mock"');
   });
 
@@ -92,6 +92,26 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     ]);
     expect(outsFrom(alive)).toEqual([{ serial: "S1", t: 11000 }]);
     expect(lineFrom(matrix([{ metric: {}, values: [[10, "2.5"]] }]))).toEqual([{ t: 10000, v: 2.5 }]);
+  });
+
+  it("UC-035/A8 step 3 a player goes out per game series; an earlier game's state does not mask it", () => {
+    const alive = matrix([
+      { metric: { serial: "S1", game_id: "old" }, values: [[1, "1"], [5, "1"]] },
+      { metric: { serial: "S1", game_id: "new" }, values: [[10, "1"], [11, "0"]] },
+    ]);
+    expect(outsFrom(alive)).toEqual([{ serial: "S1", t: 11000 }]);
+  });
+
+  it("UC-035/A8 step 3 the threshold line follows the newest game, not the max across games", () => {
+    const warn = matrix([
+      { metric: { game_id: "old" }, values: [[1, "2.7"], [10, "2.7"], [12, "2.7"]] },
+      { metric: { game_id: "new" }, values: [[10, "2.0"], [11, "2.1"]] },
+    ]);
+    expect(lineFrom(warn)).toEqual([
+      { t: 1000, v: 2.7 },
+      { t: 10000, v: 2 },
+      { t: 11000, v: 2.1 },
+    ]);
   });
 
   it("UC-035/A8 step 3 only applied decisions of real games, with the decide's rationale", () => {
