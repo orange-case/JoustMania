@@ -281,7 +281,7 @@ describe("UC-035/A8 step 4: recording and replay", () => {
     const s = sliceSnapshot(SNAP, 25_000, 60_000);
     expect(s.players[0].points.map((p) => p.t)).toEqual([30_000, 60_000]);
     expect(s.decisions.map((d) => d.action)).toEqual(["adjust_music_tempo"]);
-    expect(s.events?.map((e) => e.kind)).toEqual(["warning"]);
+    expect(s.events?.map((e) => e.kind)).toEqual(["warning", "shield"]);
     expect(newestTime(SNAP)).toBe(60_000);
     expect(snapshotRange(SNAP)).toEqual([0, 60_000]);
   });
