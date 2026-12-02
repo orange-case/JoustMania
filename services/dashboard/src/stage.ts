@@ -44,6 +44,8 @@ export interface PlayerSeries {
 export interface StageOut {
   serial: string;
   t: number;
+  /** When the player is alive again in a newer game; absent while still out. */
+  until?: number;
 }
 
 export interface StageDecision {
@@ -177,16 +179,27 @@ export function lineFrom(answer: PromAnswer | null): Pt[] {
   return line;
 }
 
-/** The moments a player went out: their alive state turned from 1 to 0. */
+/**
+ * The moments a player went out: their alive state turned from 1 to 0 in one
+ * game's series, and when a newer game has them alive again.
+ */
 export function outsFrom(answer: PromAnswer | null): StageOut[] {
   const outs: StageOut[] = [];
+  const alive = new Map<string, number[]>();
   for (const r of answer?.data?.result ?? []) {
     const serial = r.metric.serial;
     if (!serial) continue;
     const pts = pointsOf(r.values);
+    const times = alive.get(serial) ?? [];
+    for (const p of pts) if (p.v >= 1) times.push(p.t);
+    alive.set(serial, times);
     for (let i = 1; i < pts.length; i++) {
       if (pts[i - 1].v >= 1 && pts[i].v < 1) outs.push({ serial, t: pts[i].t });
     }
+  }
+  for (const o of outs) {
+    const back = (alive.get(o.serial) ?? []).filter((t) => t > o.t);
+    if (back.length > 0) o.until = Math.min(...back);
   }
   return outs.sort((a, b) => a.t - b.t);
 }

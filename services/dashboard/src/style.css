@@ -1726,7 +1726,6 @@ a {
 .st-grid { stroke: var(--line); stroke-width: 1; }
 .st-tick { fill: var(--text-secondary); font-size: 18px; }
 .st-line { fill: none; stroke-width: 3; stroke-linejoin: round; }
-.st-dead { opacity: 0.25; }
 .st-warn { fill: none; stroke: #d4a017; stroke-width: 2.5; stroke-dasharray: 12 8; }
 .st-death { fill: none; stroke: #dc2626; stroke-width: 2.5; stroke-dasharray: 12 8; }
 .st-name { font-size: 24px; font-weight: 700; }

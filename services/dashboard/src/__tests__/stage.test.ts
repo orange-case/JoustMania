@@ -23,7 +23,7 @@ import {
   windowFrom,
 } from "../stage.js";
 import type { PromAnswer, StageSnapshot } from "../stage.js";
-import { actionIcon, feedItems, isStageView, renderStage, spreadLabels, valueAt } from "../stageView.js";
+import { actionIcon, aliveSegments, feedItems, isStageView, renderStage, spreadLabels, valueAt } from "../stageView.js";
 import type { JaegerTracesResponse } from "../jaeger.js";
 import { DECIDE_OPERATION } from "../agentDecide.js";
 
@@ -102,6 +102,18 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
       { metric: { serial: "S1", game_id: "new" }, values: [[10, "1"], [11, "0"]] },
     ]);
     expect(outsFrom(alive)).toEqual([{ serial: "S1", t: 11000 }]);
+  });
+
+  it("UC-035/A8 step 3 a dead player's line stops at the out and resumes in a newer game", () => {
+    const alive = matrix([
+      { metric: { serial: "S1", game_id: "a" }, values: [[10, "1"], [11, "0"], [12, "0"]] },
+      { metric: { serial: "S1", game_id: "b" }, values: [[20, "1"], [21, "1"]] },
+    ]);
+    const outs = outsFrom(alive);
+    expect(outs).toEqual([{ serial: "S1", t: 11000, until: 20000 }]);
+    const pts = [10, 11, 12, 15, 20, 21].map((s) => ({ t: s * 1000, v: 1 }));
+    expect(aliveSegments(pts, outs).map((seg) => seg.map((p) => p.t / 1000))).toEqual([[10, 11], [20, 21]]);
+    expect(aliveSegments(pts, [{ t: 11000 }]).map((seg) => seg.length)).toEqual([2]);
   });
 
   it("UC-035/A8 step 3 the threshold line follows the newest game, not the max across games", () => {

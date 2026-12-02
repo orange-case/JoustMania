@@ -83,6 +83,24 @@ export function valueAt(points: Pt[], t: number): number | null {
   return v ?? (points.length > 0 ? points[0].v : null);
 }
 
+/**
+ * The parts of a player's line while they are in the game: a line stops at the
+ * out (the out point included) and starts again when a newer game has them alive.
+ */
+export function aliveSegments(points: Pt[], outs: { t: number; until?: number }[]): Pt[][] {
+  const dead = (t: number): boolean => outs.some((o) => t > o.t && (o.until === undefined || t < o.until));
+  const segments: Pt[][] = [];
+  let cur: Pt[] = [];
+  for (const p of points) {
+    if (dead(p.t)) {
+      if (cur.length > 0) segments.push(cur);
+      cur = [];
+    } else cur.push(p);
+  }
+  if (cur.length > 0) segments.push(cur);
+  return segments;
+}
+
 /** Spread label y positions so no two are closer than `gap` (stable order by y). */
 export function spreadLabels(ys: number[], gap: number, lo: number, hi: number): number[] {
   const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
@@ -158,20 +176,20 @@ export function renderStage(frame: StageFrame): SafeHtml {
     grid.push(html`<line class="st-grid" x1="${L}" x2="${W - R}" y1="${y(g)}" y2="${y(g)}" /><text class="st-tick" x="${L - 10}" y="${y(g) + 6}" text-anchor="end">${g} g</text>`);
   }
 
-  const outBySerial = new Map(s.outs.map((o) => [o.serial, o.t]));
   const lines: SafeHtml[] = [];
   const labelY: number[] = [];
   const labelFor: { p: PlayerSeries; color: string; out: boolean }[] = [];
   s.players.forEach((p, i) => {
     if (p.points.length === 0) return;
     const color = PLAYER_COLORS[i % PLAYER_COLORS.length];
-    const outT = outBySerial.get(p.serial);
-    const before = outT === undefined ? p.points : p.points.filter((q) => q.t <= outT);
-    const after = outT === undefined ? [] : p.points.filter((q) => q.t >= outT);
-    lines.push(html`<polyline class="st-line" points="${poly(before)}" stroke="${color}" />`);
-    if (after.length > 1) lines.push(html`<polyline class="st-line st-dead" points="${poly(after)}" stroke="${color}" />`);
-    labelY.push(y(p.points[p.points.length - 1].v));
-    labelFor.push({ p, color, out: outT !== undefined });
+    const segments = aliveSegments(p.points, s.outs.filter((o) => o.serial === p.serial));
+    for (const seg of segments) {
+      if (seg.length > 1) lines.push(html`<polyline class="st-line" points="${poly(seg)}" stroke="${color}" />`);
+    }
+    const last = segments.length > 0 ? segments[segments.length - 1] : [];
+    const out = last.length === 0 || last[last.length - 1].t < p.points[p.points.length - 1].t;
+    labelY.push(y((last.length > 0 ? last[last.length - 1] : p.points[p.points.length - 1]).v));
+    labelFor.push({ p, color, out });
   });
   const spread = spreadLabels(labelY, 26, T + 12, H - B);
   const labels = labelFor.map(
