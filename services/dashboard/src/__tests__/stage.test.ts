@@ -9,6 +9,7 @@ import {
   aliveQuery,
   decisionsFrom,
   emptySnapshot,
+  eventsFrom,
   isSnapshot,
   lineFrom,
   namesFrom,
@@ -19,9 +20,10 @@ import {
   replayNow,
   sliceSnapshot,
   snapshotRange,
+  windowFrom,
 } from "../stage.js";
 import type { PromAnswer, StageSnapshot } from "../stage.js";
-import { actionIcon, isStageView, renderStage, spreadLabels, valueAt } from "../stageView.js";
+import { actionIcon, aliveSegments, feedItems, isStageView, renderStage, spreadLabels, valueAt } from "../stageView.js";
 import type { JaegerTracesResponse } from "../jaeger.js";
 import { DECIDE_OPERATION } from "../agentDecide.js";
 
@@ -59,7 +61,7 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     const q = new URL(urls[0], "http://pi").searchParams;
     expect([...q.keys()].sort()).toEqual(["nocache", "query"]);
     expect(q.get("query")).toBe("controller_accel_magnitude[60s]");
-    expect(aliveQuery(60)).toContain("[60s:500ms]");
+    expect(aliveQuery(60)).toBe("game_player_alive[60s]");
     expect(NAMES_QUERY).toContain('backend="mock"');
   });
 
@@ -92,6 +94,38 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     ]);
     expect(outsFrom(alive)).toEqual([{ serial: "S1", t: 11000 }]);
     expect(lineFrom(matrix([{ metric: {}, values: [[10, "2.5"]] }]))).toEqual([{ t: 10000, v: 2.5 }]);
+  });
+
+  it("UC-035/A8 step 3 a player goes out per game series; an earlier game's state does not mask it", () => {
+    const alive = matrix([
+      { metric: { serial: "S1", game_id: "old" }, values: [[1, "1"], [5, "1"]] },
+      { metric: { serial: "S1", game_id: "new" }, values: [[10, "1"], [11, "0"]] },
+    ]);
+    expect(outsFrom(alive)).toEqual([{ serial: "S1", t: 11000 }]);
+  });
+
+  it("UC-035/A8 step 3 a dead player's line stops at the out and resumes in a newer game", () => {
+    const alive = matrix([
+      { metric: { serial: "S1", game_id: "a" }, values: [[10, "1"], [11, "0"], [12, "0"]] },
+      { metric: { serial: "S1", game_id: "b" }, values: [[20, "1"], [21, "1"]] },
+    ]);
+    const outs = outsFrom(alive);
+    expect(outs).toEqual([{ serial: "S1", t: 11000, until: 20000 }]);
+    const pts = [10, 11, 12, 15, 20, 21].map((s) => ({ t: s * 1000, v: 1 }));
+    expect(aliveSegments(pts, outs).map((seg) => seg.map((p) => p.t / 1000))).toEqual([[10, 11], [20, 21]]);
+    expect(aliveSegments(pts, [{ t: 11000 }]).map((seg) => seg.length)).toEqual([2]);
+  });
+
+  it("UC-035/A8 step 3 the threshold line follows the newest game, not the max across games", () => {
+    const warn = matrix([
+      { metric: { game_id: "old" }, values: [[1, "2.7"], [10, "2.7"], [12, "2.7"]] },
+      { metric: { game_id: "new" }, values: [[10, "2.0"], [11, "2.1"]] },
+    ]);
+    expect(lineFrom(warn)).toEqual([
+      { t: 1000, v: 2.7 },
+      { t: 10000, v: 2 },
+      { t: 11000, v: 2.1 },
+    ]);
   });
 
   it("UC-035/A8 step 3 only applied decisions of real games, with the decide's rationale", () => {
@@ -160,6 +194,11 @@ const SNAP: StageSnapshot = {
   warning: [{ t: 0, v: 1.6 }, { t: 60_000, v: 1.9 }],
   death: [{ t: 0, v: 1.8 }, { t: 60_000, v: 2.8 }],
   outs: [{ serial: "S1", t: 30_000 }],
+  events: [
+    { serial: "S2", t: 50_000, kind: "warning" },
+    { serial: "S1", t: 25_000, kind: "shield" },
+  ],
+  tempo: [{ t: 0, v: 1 }, { t: 55_000, v: 1.3 }],
   decisions: [
     { t: 20_000, action: "grant_shield", targetSerial: "S1", targetName: "Jev", rationale: 'keep <script>alert("x")</script> alive', backend: "jev", confidence: 0.72 },
     { t: 40_000, action: "adjust_music_tempo", targetSerial: "", targetName: "", rationale: "", backend: "claude", confidence: null },
@@ -168,7 +207,7 @@ const SNAP: StageSnapshot = {
 
 describe("UC-035/A8 step 3: the picture", () => {
   it("UC-035/A8 draws a line and a name per player, an out marker and the agent's actions", () => {
-    const markup = renderStage({ snapshot: SNAP, now: 60_000, mode: "live", metricsOk: true, decisionsOk: true }).value;
+    const markup = renderStage({ snapshot: SNAP, now: 60_000, mode: "live", metricsOk: true, decisionsOk: true, windowS: 60 }).value;
     expect(markup.match(/class="st-line"/g)?.length).toBe(2);
     expect(markup).toContain("✕ Jev");
     expect(markup).toContain('class="st-out"');
@@ -179,7 +218,7 @@ describe("UC-035/A8 step 3: the picture", () => {
   });
 
   it("UC-035/A8 cards: newest first, at most three, model text and names escaped", () => {
-    const markup = renderStage({ snapshot: SNAP, now: 60_000, mode: "replay", metricsOk: true, decisionsOk: false }).value;
+    const markup = renderStage({ snapshot: SNAP, now: 60_000, mode: "replay", metricsOk: true, decisionsOk: false, windowS: 60 }).value;
     expect(markup.indexOf("adjust music tempo")).toBeLessThan(markup.indexOf("grant shield"));
     expect(markup).not.toContain("<script>");
     expect(markup).not.toContain("<b>Ana</b>");
@@ -205,11 +244,44 @@ describe("UC-035/A8 step 3: the picture", () => {
   });
 });
 
+describe("UC-035/A8 step 3: player events, tempo and the window", () => {
+  it("UC-035/A8 a warning is a counter step up, a shield a 0 to 1 change; restarts are not warnings", () => {
+    const warnings = matrix([
+      { metric: { serial: "S1", game_mode: "FFA" }, values: [[10, "4"], [11, "4"], [12, "5"], [13, "1"]] },
+    ]);
+    const shields = matrix([{ metric: { serial: "S2", game_id: "g" }, values: [[10, "0"], [11, "1"], [12, "1"], [13, "0"]] }]);
+    expect(eventsFrom(warnings, shields)).toEqual([
+      { serial: "S2", t: 11000, kind: "shield" },
+      { serial: "S1", t: 12000, kind: "warning" },
+    ]);
+  });
+
+  it("UC-035/A8 the strip lists the newest player events first and the chart marks them", () => {
+    expect(feedItems(SNAP, 2).map((f) => f.what)).toEqual(["too fast", "out"]);
+    const markup = renderStage({ snapshot: SNAP, now: 60_000, mode: "live", metricsOk: true, decisionsOk: true, windowS: 60 }).value;
+    expect(markup).toContain('class="st-warned"');
+    expect(markup).toContain('class="st-shield"');
+    expect(markup).toContain("too fast");
+    expect(markup).toContain("🎵 1.30×");
+  });
+
+  it("UC-035/A8 the window is 30 s unless &window= sets it, within 10 to 180 s", () => {
+    expect(windowFrom("?view=stage")).toBe(30);
+    expect(windowFrom("?view=stage&window=20")).toBe(20);
+    expect(windowFrom("?window=2")).toBe(10);
+    expect(windowFrom("?window=999")).toBe(180);
+    expect(windowFrom("?window=abc")).toBe(30);
+    const narrow = renderStage({ snapshot: SNAP, now: 60_000, mode: "live", metricsOk: true, decisionsOk: true, windowS: 20 }).value;
+    expect(narrow).not.toContain("grant shield");
+  });
+});
+
 describe("UC-035/A8 step 4: recording and replay", () => {
   it("slices a window and finds the newest sample and the range", () => {
     const s = sliceSnapshot(SNAP, 25_000, 60_000);
     expect(s.players[0].points.map((p) => p.t)).toEqual([30_000, 60_000]);
     expect(s.decisions.map((d) => d.action)).toEqual(["adjust_music_tempo"]);
+    expect(s.events?.map((e) => e.kind)).toEqual(["warning", "shield"]);
     expect(newestTime(SNAP)).toBe(60_000);
     expect(snapshotRange(SNAP)).toEqual([0, 60_000]);
   });
@@ -226,6 +298,8 @@ describe("UC-035/A8 step 4: recording and replay", () => {
   it("accepts only a version-1 recording", () => {
     expect(isSnapshot(SNAP)).toBe(true);
     expect(isSnapshot({ version: 2 })).toBe(false);
+    const older: unknown = JSON.parse(JSON.stringify({ ...SNAP, events: undefined, tempo: undefined }));
+    expect(isSnapshot(older)).toBe(true);
     expect(isSnapshot(null)).toBe(false);
   });
 });

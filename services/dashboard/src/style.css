@@ -1726,7 +1726,6 @@ a {
 .st-grid { stroke: var(--line); stroke-width: 1; }
 .st-tick { fill: var(--text-secondary); font-size: 18px; }
 .st-line { fill: none; stroke-width: 3; stroke-linejoin: round; }
-.st-dead { opacity: 0.25; }
 .st-warn { fill: none; stroke: #d4a017; stroke-width: 2.5; stroke-dasharray: 12 8; }
 .st-death { fill: none; stroke: #dc2626; stroke-width: 2.5; stroke-dasharray: 12 8; }
 .st-name { font-size: 24px; font-weight: 700; }
@@ -1737,6 +1736,15 @@ a {
 .st-act text { font-size: 30px; fill: var(--text-primary); }
 .st-act-wide line { stroke: #16a34a; stroke-width: 2; stroke-dasharray: 6 6; }
 .st-empty { fill: var(--text-secondary); font-size: 34px; }
+.st-key-warned { width: 0.7em; height: 0.7em; border: 0; border-radius: 50%; background: #d4a017; }
+.st-chip-tempo { background: var(--chip-bg); color: var(--chip-text); }
+.st-warned { fill: #d4a017; stroke: var(--bg-primary); stroke-width: 2; }
+.st-shield circle { fill: #3b82f6; stroke: var(--bg-primary); stroke-width: 3; }
+.st-shield text { font-size: 26px; fill: var(--text-primary); }
+.st-feed { display: flex; gap: 0.8vw; min-height: 4.2vh; align-items: center; overflow: hidden; }
+.st-ev { white-space: nowrap; font-size: 2.2vh; padding: 0.3vh 0.8vw; border-radius: 8px; background: var(--bg-card); border-left: 6px solid var(--line); }
+.st-ev-empty { color: var(--text-secondary); }
+.st-ev-ago { color: var(--text-secondary); font-size: 1.6vh; margin-left: 0.3em; }
 .st-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vw; min-height: 14vh; }
 .st-card { background: var(--bg-card); border: 1px solid var(--line); border-left: 6px solid #16a34a; border-radius: 10px; padding: 1vh 1vw; font-size: 1.9vh; display: flex; flex-direction: column; gap: 0.5vh; }
 .st-card-empty { border-left-color: var(--line); color: var(--text-secondary); grid-column: 1 / -1; justify-content: center; }
@@ -1744,4 +1752,37 @@ a {
 .st-arrow { color: var(--text-secondary); }
 .st-card-why { font-style: italic; color: var(--text-primary); opacity: 0.85; }
 .st-card-meta { margin-top: auto; color: var(--text-secondary); font-size: 1.6vh; }
+.recap { box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; padding: 1.6vh 2vw; gap: 1.4vh; font-family: Inter, system-ui, sans-serif; }
+.gr-empty { margin: auto; font-size: 3vh; color: var(--text-secondary); }
+.gr-head { display: flex; align-items: baseline; gap: 1.2vw; }
+.gr-title { font-size: 3.6vh; font-weight: 800; }
+.gr-meta { font-size: 2.2vh; color: var(--text-secondary); }
+.gr-open { margin-left: auto; font-size: 1.8vh; color: var(--accent-primary, #e8701a); text-decoration: none; font-weight: 600; }
+.gr-chart { flex: 1 1 auto; min-height: 0; width: 100%; }
+.gr-grid { stroke: var(--line); stroke-width: 1; }
+.gr-tick { fill: var(--text-secondary); font-size: 18px; }
+.gr-name { fill: var(--text-primary); font-size: 24px; font-weight: 700; }
+.gr-name-out { opacity: 0.55; }
+.gr-life { stroke-width: 10; stroke-linecap: round; opacity: 0.55; }
+.gr-lane { stroke: var(--line); stroke-width: 2; stroke-dasharray: 6 6; }
+.gr-warn { fill: #d4a017; stroke: var(--bg-primary); stroke-width: 2; }
+.gr-mark { font-size: 30px; }
+.gr-mark-out { fill: #dc2626; font-weight: 800; }
+.gr-decide { stroke: var(--text-secondary); stroke-width: 2; opacity: 0.6; }
+.gr-act circle { stroke: var(--bg-primary); stroke-width: 3; }
+.gr-act-applied circle { fill: #16a34a; }
+.gr-act-held circle { fill: var(--line); }
+.gr-act text { font-size: 22px; }
+.gr-tempo { fill: var(--text-primary); font-size: 20px; font-weight: 600; }
+.gr-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1vw; }
+.gr-tile { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 1.2vh 1vw; font-size: 1.9vh; }
+.gr-big { font-size: 4.4vh; font-weight: 800; line-height: 1.1; }
+.gr-sub { color: var(--text-secondary); font-size: 1.6vh; margin-top: 0.4vh; }
+.gr-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; min-height: 12vh; }
+.gr-whys { display: flex; flex-direction: column; gap: 0.8vh; font-size: 1.9vh; }
+.gr-why { background: var(--bg-card); border-left: 6px solid #16a34a; border-radius: 8px; padding: 0.8vh 0.8vw; }
+.gr-quote { font-style: italic; opacity: 0.85; }
+.gr-retro { background: var(--bg-card); border-left: 6px solid #a855f7; border-radius: 8px; padding: 1vh 1vw; font-size: 2vh; }
+.gr-retro-head { font-weight: 700; margin-bottom: 0.5vh; }
+.gr-retro-wait { color: var(--text-secondary); }
 .stage-record { position: fixed; right: 1vw; bottom: 1vh; padding: 0.5em 1em; border-radius: 8px; border: 0; background: var(--orange-btn); color: #fff; font-weight: 600; cursor: pointer; }
