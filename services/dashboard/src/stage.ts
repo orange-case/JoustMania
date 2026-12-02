@@ -13,8 +13,17 @@ import { searchTraces } from "./jaeger.js";
 import type { JaegerTracesResponse } from "./jaeger.js";
 import { DECIDE_OPERATION, parseDecideTraces } from "./agentDecide.js";
 
-/** Seconds of history the stage view shows. */
-export const STAGE_WINDOW_S = 60;
+/** Seconds of history the stage view shows (`&window=` overrides, within the bounds below). */
+export const STAGE_WINDOW_S = 30;
+export const STAGE_WINDOW_MIN_S = 10;
+export const STAGE_WINDOW_MAX_S = 180;
+
+/** The window from `&window=<s>`, clamped; the default when absent or unreadable. */
+export function windowFrom(search: string): number {
+  const raw = Number(new URLSearchParams(search).get("window"));
+  if (!Number.isFinite(raw) || raw <= 0) return STAGE_WINDOW_S;
+  return Math.min(STAGE_WINDOW_MAX_S, Math.max(STAGE_WINDOW_MIN_S, Math.round(raw)));
+}
 /** Seconds a recording keeps. */
 export const RECORD_WINDOW_S = 180;
 /** Newest decide traces searched per poll (one per game, the live one first). */
@@ -48,6 +57,13 @@ export interface StageDecision {
   confidence: number | null;
 }
 
+/** Something that happened to one player: a warning rumble, or their shield came on. */
+export interface StageEvent {
+  serial: string;
+  t: number;
+  kind: "warning" | "shield";
+}
+
 /** Everything one frame needs; also the recording format (`&record`, `&replay=`). */
 export interface StageSnapshot {
   version: 1;
@@ -56,10 +72,14 @@ export interface StageSnapshot {
   death: Pt[];
   outs: StageOut[];
   decisions: StageDecision[];
+  /** Absent in older recordings. */
+  events?: StageEvent[];
+  /** Music tempo of the newest game; absent in older recordings. */
+  tempo?: Pt[];
 }
 
 export function emptySnapshot(): StageSnapshot {
-  return { version: 1, players: [], warning: [], death: [], outs: [], decisions: [] };
+  return { version: 1, players: [], warning: [], death: [], outs: [], decisions: [], events: [], tempo: [] };
 }
 
 // --- queries ---------------------------------------------------------------
@@ -79,6 +99,10 @@ export const deathQuery = (windowS: number): string =>
 // game_player_alive has no game_kind label (serial, game_id only); one series per
 // (game, serial). Shadow bots are mock serials, which no player line matches.
 export const aliveQuery = (windowS: number): string => `game_player_alive[${windowS}s]`;
+// Per serial and mode, cumulative over the coordinator's life: an increase is a warning.
+export const warningsQuery = (windowS: number): string => `game_player_warnings_total[${windowS}s]`;
+export const shieldQuery = (windowS: number): string => `game_player_shield_active[${windowS}s]`;
+export const tempoQuery = (windowS: number): string => `game_music_tempo{game_kind=~"real|primary"}[${windowS}s]`;
 
 /** A Prometheus API answer: an instant vector or a matrix (range selector, subquery). */
 export interface PromAnswer {
@@ -167,6 +191,22 @@ export function outsFrom(answer: PromAnswer | null): StageOut[] {
   return outs.sort((a, b) => a.t - b.t);
 }
 
+/** Warnings (a counter step up) and shields coming on (0 to 1), oldest first. */
+export function eventsFrom(warnings: PromAnswer | null, shields: PromAnswer | null): StageEvent[] {
+  const out: StageEvent[] = [];
+  const steps = (answer: PromAnswer | null, kind: StageEvent["kind"], up: (a: number, b: number) => boolean): void => {
+    for (const r of answer?.data?.result ?? []) {
+      const serial = r.metric.serial;
+      if (!serial) continue;
+      const pts = pointsOf(r.values);
+      for (let i = 1; i < pts.length; i++) if (up(pts[i - 1].v, pts[i].v)) out.push({ serial, t: pts[i].t, kind });
+    }
+  };
+  steps(warnings, "warning", (a, b) => b > a);
+  steps(shields, "shield", (a, b) => a < 1 && b >= 1);
+  return out.sort((a, b) => a.t - b.t);
+}
+
 /**
  * The applied decisions of real games, oldest first: every agent.decision span
  * that was written (not blocked, not left unapplied), with the decide's
@@ -212,6 +252,8 @@ export function sliceSnapshot(s: StageSnapshot, from: number, to: number): Stage
     death: s.death.filter((q) => inside(q.t)),
     outs: s.outs.filter((o) => inside(o.t)),
     decisions: s.decisions.filter((d) => inside(d.t)),
+    events: (s.events ?? []).filter((e) => inside(e.t)),
+    tempo: (s.tempo ?? []).filter((q) => inside(q.t)),
   };
 }
 
@@ -267,24 +309,31 @@ export interface MetricsRead {
   warning: Pt[];
   death: Pt[];
   outs: StageOut[];
+  events: StageEvent[];
+  tempo: Pt[];
   /** False when the acceleration could not be read. */
   ok: boolean;
 }
 
 /** Read the metric half of a snapshot over the last `windowS` seconds. */
 export async function readMetrics(windowS: number, signal?: AbortSignal): Promise<MetricsRead> {
-  const [names, accel, warn, death, alive] = await Promise.all([
+  const [names, accel, warn, death, alive, warnings, shields, tempo] = await Promise.all([
     promQuery(NAMES_QUERY, signal),
     promQuery(accelQuery(windowS), signal),
     promQuery(warningQuery(windowS), signal),
     promQuery(deathQuery(windowS), signal),
     promQuery(aliveQuery(windowS), signal),
+    promQuery(warningsQuery(windowS), signal),
+    promQuery(shieldQuery(windowS), signal),
+    promQuery(tempoQuery(windowS), signal),
   ]);
   return {
     players: playersFrom(accel, namesFrom(names)),
     warning: lineFrom(warn),
     death: lineFrom(death),
     outs: outsFrom(alive),
+    events: eventsFrom(warnings, shields),
+    tempo: lineFrom(tempo),
     ok: accel !== null && names !== null,
   };
 }
