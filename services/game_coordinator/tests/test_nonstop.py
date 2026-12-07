@@ -1722,7 +1722,8 @@ class TestNonstopRespawnClock:
 # ---------------------------------------------------------------------------
 # UC-026 A2 and UC-030 BR-003 (#1591, #1971): controller disconnects and the startup grace.
 # Maintainer decision (2026-10-22): a disconnect is one death, the player does not
-# respawn, and it stays in the winner ranking with its final score.
+# respawn. Owner decision (#2944): a disconnected player is dropped from the winner
+# ranking at every end; its deaths and score stay recorded.
 # ---------------------------------------------------------------------------
 
 
@@ -1860,26 +1861,91 @@ class TestNonstopDisconnects:
         assert stream.messages == []
         assert log.events.get_events_of_type("player_respawned") == []
 
-    @pytest.mark.uc("UC-026", flow="A2", br=["BR-001"])
-    @pytest.mark.asyncio
-    async def test_a_disconnected_player_stays_in_the_winner_ranking_with_its_score(self):
-        game, events, call = await _loop_game(time_limit=0.05)
-        serials = list(game.players)
-        gone = serials[0]
-        await game._handle_disconnect(gone)
-        for serial in serials[1:]:
-            game.players[serial].deaths = 3
-
-        with patch.object(nonstop_mod, "WINNER_HOLD_SECONDS", 0.0):
+    async def _end_at_the_limit(self, game):
+        with patch.object(nonstop_mod, "WINNER_HOLD_SECONDS", 0.0), patch.object(game_clock, "sleep", async_noop):
             await asyncio.wait_for(game._game_loop(), timeout=5)
             assert game._time_limit_reached
             game._latch_game_outcome()
             await game._end_game_impl()
 
+    @pytest.mark.uc("UC-026", flow="A2", br=["BR-001"])
+    @pytest.mark.asyncio
+    async def test_a_disconnected_player_is_dropped_from_the_winner_ranking(self):
+        """#2944: the disconnected player has the best score (90) but cannot win; the best connected player does."""
+        game, events, call = await _loop_game(time_limit=0.05)
+        serials = list(game.players)
+        gone = serials[0]
+        await game._handle_disconnect(gone)  # 1 death: 90
+        game.players[serials[1]].deaths = 2  # 80, the best connected player
+        game.players[serials[2]].deaths = 3
+        game.players[serials[3]].deaths = 3
+
+        await self._end_at_the_limit(game)
+
         winners = events.get_events_of_type(GameEvent.GAME_WINNER)
-        assert [w["serial"] for w in winners] == [gone]
-        assert winners[0]["score"] == 90
-        assert game.players[gone].alive is False
+        assert [(w["serial"], w["score"]) for w in winners] == [(serials[1], 80)]
+        assert events.get_events_of_type(GameEvent.GAME_TIE) == []
+        assert events.get_events_of_type(GameEvent.GAME_ENDED)[0]["winner"] == serials[1]
+        # The disconnected player's score and deaths are still recorded (BR-001)
+        assert game.players[gone].score == 90
+        assert game.players[gone].deaths == 1
+        analytics = {s["serial"]: s for s in events.get_events_of_type(GameEvent.PLAYER_ANALYTICS)}
+        if analytics:
+            assert analytics[gone]["winner"] is False
+
+    @pytest.mark.uc("UC-026", flow="A2", br=["BR-001"])
+    @pytest.mark.uc("UC-026", flow="A4")
+    @pytest.mark.asyncio
+    async def test_a_disconnected_player_cannot_tie_for_the_win(self):
+        """A disconnected player level with the best connected player makes no tie."""
+        game, events, call = await _loop_game(time_limit=0.05)
+        serials = list(game.players)
+        gone = serials[0]
+        await game._handle_disconnect(gone)  # 90
+        game.players[serials[1]].deaths = 1  # 90, alone among the connected players
+        game.players[serials[2]].deaths = 3
+        game.players[serials[3]].deaths = 3
+
+        await self._end_at_the_limit(game)
+
+        assert events.get_events_of_type(GameEvent.GAME_TIE) == []
+        winners = events.get_events_of_type(GameEvent.GAME_WINNER)
+        assert [w["serial"] for w in winners] == [serials[1]]
+
+    @pytest.mark.uc("UC-026", flow="A4", br=["BR-001"])
+    @pytest.mark.asyncio
+    async def test_connected_players_sharing_the_lead_stay_a_tie_after_a_disconnect(self):
+        game, events, call = await _loop_game(time_limit=0.05)
+        serials = list(game.players)
+        await game._handle_disconnect(serials[0])  # 90, not ranked
+        game.players[serials[3]].deaths = 4  # serials[1] and serials[2] share 100
+
+        await self._end_at_the_limit(game)
+
+        assert len(events.get_events_of_type(GameEvent.GAME_TIE)) == 1
+        assert events.get_events_of_type(GameEvent.GAME_WINNER) == []
+        assert events.get_events_of_type(GameEvent.GAME_ENDED)[0]["winner"] == "none"
+
+    @pytest.mark.uc("UC-026", flow="A5", br=["BR-001", "BR-003"])
+    @pytest.mark.asyncio
+    async def test_no_connected_player_at_the_limit_ends_with_no_winner_and_no_tie(self):
+        game, events, call = await _loop_game(time_limit=0.05)
+        for serial in list(game.players):
+            await game._handle_disconnect(serial)  # one by one: no mass-disconnect batch
+        sounds = _record_sounds(game)
+
+        await self._end_at_the_limit(game)
+
+        assert events.get_events_of_type(GameEvent.GAME_WINNER) == []
+        assert events.get_events_of_type(GameEvent.GAME_TIE) == []
+        assert not [m for m in call.messages if m.HasField("game_effect") and m.game_effect.effect == RAINBOW]
+        assert not [m for m in call.messages if m.HasField("game_effect") and m.game_effect.effect == FLASH]
+        assert Sound.VOX_CONGRATULATIONS not in sounds
+        ended = events.get_events_of_type(GameEvent.GAME_ENDED)
+        assert ended[0]["outcome"] == "completed"
+        assert ended[0]["winner"] == "none"
+        for summary in events.get_events_of_type(GameEvent.PLAYER_ANALYTICS):
+            assert summary["winner"] is False
 
     @pytest.mark.uc("UC-026", flow="A2")
     @pytest.mark.asyncio

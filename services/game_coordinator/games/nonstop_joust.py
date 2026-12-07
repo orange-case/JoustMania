@@ -778,11 +778,14 @@ class NonstopJoustGame(BaseGameMode):
         force_ended = self.game_outcome() == "force_ended"
         winner = None
         tie = False
-        if self._time_limit_reached and not force_ended and self.players:
+        # A disconnected player is not ranked: it cannot win or tie for the win (UC-026 A2,
+        # BR-001, #2944). With no connected player left there is no winner and no tie (A5).
+        ranked = [p for p in self.players.values() if not p.disconnected]
+        if self._time_limit_reached and not force_ended and ranked:
             # Highest score, tie-break by fewest deaths; a lead still shared is a tie (UC-026 A4)
-            ranking = {p.serial: (p.score, -p.deaths) for p in self.players.values()}
+            ranking = {p.serial: (p.score, -p.deaths) for p in ranked}
             top = max(ranking.values())
-            leaders = [p for p in self.players.values() if ranking[p.serial] == top]
+            leaders = [p for p in ranked if ranking[p.serial] == top]
             if len(leaders) == 1:
                 winner = leaders[0]
             else:
