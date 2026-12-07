@@ -125,6 +125,9 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     expect(outs).toEqual([{ serial: "S1", t: 40000, before: true }]);
     const pts = [40, 41, 42].map((sec) => ({ t: sec * 1000, v: 1 }));
     expect(aliveSegments(pts, outs)).toEqual([]);
+    // Acceleration samples land between the ~1/s alive samples: one before the first alive=0 sample is out too.
+    expect(aliveSegments([{ t: 39_500, v: 1 }, ...pts], outs)).toEqual([]);
+    expect(aliveSegments([{ t: 39_500, v: 1 }, ...pts], [{ t: 40_000, until: 41_500, before: true }]).map((seg) => seg.map((p) => p.t))).toEqual([[42_000]]);
     const snap: StageSnapshot = {
       ...emptySnapshot(),
       players: [{ serial: "S1", name: "Jev", points: pts }],

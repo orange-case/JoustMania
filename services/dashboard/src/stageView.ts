@@ -88,9 +88,10 @@ export function valueAt(points: Pt[], t: number): number | null {
  * out (the out point included) and starts again when a newer game has them alive.
  */
 export function aliveSegments(points: Pt[], outs: { t: number; until?: number; before?: true }[]): Pt[][] {
-  // An out from before the window is dead from its first sample on, that sample included.
+  // An out from before the window is dead for the whole series (until a newer game): the first
+  // alive=0 sample is not the out, and acceleration samples land before it.
   const dead = (t: number): boolean =>
-    outs.some((o) => (o.before ? t >= o.t : t > o.t) && (o.until === undefined || t < o.until));
+    outs.some((o) => (o.before === true || t > o.t) && (o.until === undefined || t < o.until));
   const segments: Pt[][] = [];
   let cur: Pt[] = [];
   for (const p of points) {

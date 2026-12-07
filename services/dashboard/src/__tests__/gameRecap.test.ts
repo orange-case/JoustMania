@@ -2,7 +2,7 @@
  * UC-035 A9: the newest game, read back from its trace.
  */
 import { describe, expect, it } from "vitest";
-import { RECAP_SEARCH_DEPTH, medianLatency, newestRealGame, readRecap, recapFrom } from "../gameRecap.js";
+import { RECAP_SEARCH_DEPTH, REAL_GAME_TAGS, medianLatency, newestRealGame, readRecap, recapFrom } from "../gameRecap.js";
 import { isGameView, renderRecap } from "../gameRecapView.js";
 import { JaegerUnavailableError } from "../jaeger.js";
 import type { JaegerSpan, JaegerTrace, SearchSpec } from "../jaeger.js";
@@ -132,6 +132,24 @@ describe("UC-035/A9: the game recap from one trace", () => {
     };
     expect(shadows.length).toBeGreaterThan(RECAP_SEARCH_DEPTH);
     const r = await readRecap(undefined, search);
+    expect(r.ok).toBe(true);
+    expect(r.recap?.traceId).toBe("tr1");
+  });
+
+  it("UC-035/A9 step 2 a summary without game.kind is found by the unfiltered search", async () => {
+    const noKind: JaegerTrace = {
+      ...game(),
+      spans: game().spans.map((x) =>
+        x.operationName === "agent.game.summary" ? { ...x, tags: (x.tags ?? []).filter((tag) => tag.key !== "game.kind") } : x,
+      ),
+    };
+    const specs: SearchSpec[] = [];
+    const search = async (spec: SearchSpec) => {
+      specs.push(spec);
+      return { data: spec.tags ? [] : [noKind] };
+    };
+    const r = await readRecap(undefined, search);
+    expect(specs.map((s) => s.tags)).toEqual([REAL_GAME_TAGS, undefined]);
     expect(r.ok).toBe(true);
     expect(r.recap?.traceId).toBe("tr1");
   });
