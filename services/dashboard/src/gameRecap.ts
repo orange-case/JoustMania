@@ -12,7 +12,7 @@ import type { JaegerSpan, JaegerTrace, JaegerTracesResponse } from "./jaeger.js"
 
 export const SUMMARY_OPERATION = "agent.game.summary";
 const RETRO_OPERATION = "agent.llm.retro";
-/** Newest summary traces searched: shadow games end too, one real one is enough. */
+/** Newest summary traces searched (filtered to real games, so one is enough). */
 export const RECAP_SEARCH_DEPTH = 4;
 
 export type LaneMarkKind = "warning" | "out" | "shield" | "winner" | "agent";
@@ -204,13 +204,27 @@ export function recapFrom(trace: JaegerTrace): GameRecap | null {
   };
 }
 
-/** Read the newest real game's recap; null when there is none or Jaeger cannot be read. */
-export async function readRecap(signal?: AbortSignal): Promise<GameRecap | null> {
+/** A recap read: `ok` false when Jaeger cannot be read (UC-035 A9 step 5). */
+export interface RecapRead {
+  recap: GameRecap | null;
+  ok: boolean;
+}
+
+/** The summary span's tag of a real game (the agent writes "real" or "shadow"). */
+export const REAL_GAME_TAGS: Record<string, string> = { "game.kind": "real" };
+
+/**
+ * Read the newest real game's recap. The search filters on `game.kind=real`, so
+ * newer shadow-game summaries cannot push the real game out of the search depth;
+ * when that finds none, an unfiltered search covers a summary without a kind.
+ */
+export async function readRecap(signal?: AbortSignal, search: typeof searchTraces = searchTraces): Promise<RecapRead> {
   try {
-    const body = await searchTraces({ operation: SUMMARY_OPERATION, limit: RECAP_SEARCH_DEPTH, startMs: null }, signal);
-    const trace = newestRealGame(body);
-    return trace ? recapFrom(trace) : null;
+    const spec = { operation: SUMMARY_OPERATION, limit: RECAP_SEARCH_DEPTH, startMs: null };
+    let trace = newestRealGame(await search({ ...spec, tags: REAL_GAME_TAGS }, signal));
+    if (trace === null) trace = newestRealGame(await search(spec, signal));
+    return { recap: trace ? recapFrom(trace) : null, ok: true };
   } catch {
-    return null;
+    return { recap: null, ok: false };
   }
 }

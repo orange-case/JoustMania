@@ -46,6 +46,12 @@ export interface StageOut {
   t: number;
   /** When the player is alive again in a newer game; absent while still out. */
   until?: number;
+  /**
+   * The player went out before the window (or the slice) starts: `t` is the
+   * first sample there. Their line stays stopped, but no "out" marker or feed
+   * item is drawn for it.
+   */
+  before?: true;
 }
 
 export interface StageDecision {
@@ -181,7 +187,9 @@ export function lineFrom(answer: PromAnswer | null): Pt[] {
 
 /**
  * The moments a player went out: their alive state turned from 1 to 0 in one
- * game's series, and when a newer game has them alive again.
+ * game's series, and when a newer game has them alive again. A series whose
+ * first sample in the window is already 0 went out earlier: out from that
+ * sample, flagged `before`.
  */
 export function outsFrom(answer: PromAnswer | null): StageOut[] {
   const outs: StageOut[] = [];
@@ -193,6 +201,7 @@ export function outsFrom(answer: PromAnswer | null): StageOut[] {
     const times = alive.get(serial) ?? [];
     for (const p of pts) if (p.v >= 1) times.push(p.t);
     alive.set(serial, times);
+    if (pts.length > 0 && pts[0].v < 1) outs.push({ serial, t: pts[0].t, before: true });
     for (let i = 1; i < pts.length; i++) {
       if (pts[i - 1].v >= 1 && pts[i].v < 1) outs.push({ serial, t: pts[i].t });
     }
@@ -255,7 +264,10 @@ export function newestTime(s: StageSnapshot): number | null {
   return newest;
 }
 
-/** The part of a snapshot inside [from, to]. */
+/**
+ * The part of a snapshot inside [from, to]. An out before `from` whose player is
+ * not yet alive again at `from` stays, flagged `before`, so the line stays stopped.
+ */
 export function sliceSnapshot(s: StageSnapshot, from: number, to: number): StageSnapshot {
   const inside = (t: number): boolean => t >= from && t <= to;
   return {
@@ -263,7 +275,11 @@ export function sliceSnapshot(s: StageSnapshot, from: number, to: number): Stage
     players: s.players.map((p) => ({ ...p, points: p.points.filter((q) => inside(q.t)) })),
     warning: s.warning.filter((q) => inside(q.t)),
     death: s.death.filter((q) => inside(q.t)),
-    outs: s.outs.filter((o) => inside(o.t)),
+    outs: s.outs.flatMap((o): StageOut[] => {
+      if (inside(o.t)) return [o];
+      if (o.t < from && (o.until === undefined || o.until > from)) return [{ ...o, before: true }];
+      return [];
+    }),
     decisions: s.decisions.filter((d) => inside(d.t)),
     events: (s.events ?? []).filter((e) => inside(e.t)),
     tempo: (s.tempo ?? []).filter((q) => inside(q.t)),

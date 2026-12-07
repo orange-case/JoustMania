@@ -127,8 +127,8 @@ export async function startGameView(doc: Document = document, win: Window = wind
     if (busy) return;
     busy = true;
     try {
-      const r = await readRecap();
-      setHtml(root, renderRecap(r, true));
+      const { recap, ok } = await readRecap();
+      setHtml(root, renderRecap(recap, ok));
     } finally {
       busy = false;
     }

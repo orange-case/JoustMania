@@ -116,6 +116,27 @@ describe("UC-035/A8 step 2: the stage view reads the OTel stores (BR-017)", () =
     expect(aliveSegments(pts, [{ t: 11000 }]).map((seg) => seg.length)).toEqual([2]);
   });
 
+  it("UC-035/A8 step 3 a player out before the window (all-zero alive series) stays out, no marker or feed item", () => {
+    const alive = matrix([
+      { metric: { serial: "S1", game_id: "a" }, values: [[40, "0"], [41, "0"], [42, "0"]] },
+      { metric: { serial: "S2", game_id: "a" }, values: [[40, "1"], [42, "1"]] },
+    ]);
+    const outs = outsFrom(alive);
+    expect(outs).toEqual([{ serial: "S1", t: 40000, before: true }]);
+    const pts = [40, 41, 42].map((sec) => ({ t: sec * 1000, v: 1 }));
+    expect(aliveSegments(pts, outs)).toEqual([]);
+    const snap: StageSnapshot = {
+      ...emptySnapshot(),
+      players: [{ serial: "S1", name: "Jev", points: pts }],
+      outs,
+    };
+    const markup = renderStage({ snapshot: snap, now: 42_000, mode: "live", metricsOk: true, decisionsOk: true, windowS: 30 }).value;
+    expect(markup).not.toContain('class="st-line"');
+    expect(markup).not.toContain('class="st-out"');
+    expect(markup).toContain("✕ Jev");
+    expect(feedItems(snap, 5)).toEqual([]);
+  });
+
   it("UC-035/A8 step 3 the threshold line follows the newest game, not the max across games", () => {
     const warn = matrix([
       { metric: { game_id: "old" }, values: [[1, "2.7"], [10, "2.7"], [12, "2.7"]] },
@@ -284,6 +305,22 @@ describe("UC-035/A8 step 4: recording and replay", () => {
     expect(s.events?.map((e) => e.kind)).toEqual(["warning", "shield"]);
     expect(newestTime(SNAP)).toBe(60_000);
     expect(snapshotRange(SNAP)).toEqual([0, 60_000]);
+  });
+
+  it("UC-035/A8 step 3 a replay slice past the out keeps the line stopped until the player is alive again", () => {
+    const pts = [0, 30_000, 45_000, 60_000].map((t) => ({ t, v: 1 }));
+    const rec: StageSnapshot = {
+      ...emptySnapshot(),
+      players: [{ serial: "S1", name: "Jev", points: pts }],
+      outs: [{ serial: "S1", t: 30_000 }],
+    };
+    const s = sliceSnapshot(rec, 40_000, 60_000);
+    expect(s.outs).toEqual([{ serial: "S1", t: 30_000, before: true }]);
+    expect(aliveSegments(s.players[0].points, s.outs)).toEqual([]);
+    expect(feedItems(s, 5)).toEqual([]);
+    const back = sliceSnapshot({ ...rec, outs: [{ serial: "S1", t: 30_000, until: 50_000 }] }, 40_000, 60_000);
+    expect(back.outs).toEqual([{ serial: "S1", t: 30_000, until: 50_000, before: true }]);
+    expect(sliceSnapshot({ ...rec, outs: [{ serial: "S1", t: 30_000, until: 35_000 }] }, 40_000, 60_000).outs).toEqual([]);
   });
 
   it("replays at real speed from one window in, holds the end, then loops", () => {

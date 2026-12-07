@@ -2,9 +2,10 @@
  * UC-035 A9: the newest game, read back from its trace.
  */
 import { describe, expect, it } from "vitest";
-import { medianLatency, newestRealGame, recapFrom } from "../gameRecap.js";
+import { RECAP_SEARCH_DEPTH, medianLatency, newestRealGame, readRecap, recapFrom } from "../gameRecap.js";
 import { isGameView, renderRecap } from "../gameRecapView.js";
-import type { JaegerSpan, JaegerTrace } from "../jaeger.js";
+import { JaegerUnavailableError } from "../jaeger.js";
+import type { JaegerSpan, JaegerTrace, SearchSpec } from "../jaeger.js";
 
 const T0 = 1_000_000_000; // µs
 const s = (sec: number): number => T0 + sec * 1e6;
@@ -100,6 +101,39 @@ describe("UC-035/A9: the game recap from one trace", () => {
     expect(renderRecap(null, false).value).toContain("Jaeger cannot be read");
     const noRetro = { ...game(), spans: game().spans.filter((x) => x.operationName !== "agent.llm.retro") };
     expect(renderRecap(recapFrom(noRetro), true).value).toContain("still thinking");
+  });
+
+  it("UC-035/A9 step 5 a Jaeger outage reads as one, not as no game", async () => {
+    const down = async (): Promise<never> => {
+      throw new JaegerUnavailableError("Jaeger unreachable");
+    };
+    const r = await readRecap(undefined, down);
+    expect(r).toEqual({ recap: null, ok: false });
+    expect(renderRecap(r.recap, r.ok).value).toContain("Jaeger cannot be read");
+    const empty = await readRecap(undefined, async () => ({ data: [] }));
+    expect(empty).toEqual({ recap: null, ok: true });
+  });
+
+  it("UC-035/A9 step 2 newer shadow-game summaries do not hide the real game", async () => {
+    // Jaeger's search: filter on the tags, then the newest `limit` traces.
+    const real = game();
+    const shadows = [1, 2, 3, 4, 5].map((i) => {
+      const t = game("shadow");
+      return { traceID: `sh${i}`, spans: t.spans.map((x) => ({ ...x, traceID: `sh${i}`, startTime: x.startTime + i * 60e6 })) };
+    });
+    const all = [real, ...shadows];
+    const summaryOf = (t: JaegerTrace): JaegerSpan => t.spans.find((x) => x.operationName === "agent.game.summary") as JaegerSpan;
+    const search = async (spec: SearchSpec) => {
+      const match = all.filter((t) =>
+        Object.entries(spec.tags ?? {}).every(([k, v]) => (summaryOf(t).tags ?? []).some((tag) => tag.key === k && tag.value === v)),
+      );
+      match.sort((a, b) => summaryOf(b).startTime - summaryOf(a).startTime);
+      return { data: match.slice(0, spec.limit) };
+    };
+    expect(shadows.length).toBeGreaterThan(RECAP_SEARCH_DEPTH);
+    const r = await readRecap(undefined, search);
+    expect(r.ok).toBe(true);
+    expect(r.recap?.traceId).toBe("tr1");
   });
 
   it("the view switch", () => {

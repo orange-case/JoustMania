@@ -87,8 +87,10 @@ export function valueAt(points: Pt[], t: number): number | null {
  * The parts of a player's line while they are in the game: a line stops at the
  * out (the out point included) and starts again when a newer game has them alive.
  */
-export function aliveSegments(points: Pt[], outs: { t: number; until?: number }[]): Pt[][] {
-  const dead = (t: number): boolean => outs.some((o) => t > o.t && (o.until === undefined || t < o.until));
+export function aliveSegments(points: Pt[], outs: { t: number; until?: number; before?: true }[]): Pt[][] {
+  // An out from before the window is dead from its first sample on, that sample included.
+  const dead = (t: number): boolean =>
+    outs.some((o) => (o.before ? t >= o.t : t > o.t) && (o.until === undefined || t < o.until));
   const segments: Pt[][] = [];
   let cur: Pt[] = [];
   for (const p of points) {
@@ -147,7 +149,7 @@ export interface FeedItem {
 /** The newest player events (outs, warnings, shields), newest first. */
 export function feedItems(s: StageSnapshot, max: number): FeedItem[] {
   const items: FeedItem[] = [
-    ...s.outs.map((o) => ({ t: o.t, serial: o.serial, icon: "✕", what: "out" })),
+    ...s.outs.filter((o) => !o.before).map((o) => ({ t: o.t, serial: o.serial, icon: "✕", what: "out" })),
     ...(s.events ?? []).map((e) =>
       e.kind === "warning"
         ? { t: e.t, serial: e.serial, icon: "⚠️", what: "too fast" }
@@ -203,6 +205,7 @@ export function renderStage(frame: StageFrame): SafeHtml {
 
   const bySerial = new Map(s.players.map((p) => [p.serial, p]));
   const outs = s.outs.map((o) => {
+    if (o.before) return html``;
     const p = bySerial.get(o.serial);
     const v = p ? valueAt(p.points, o.t) : null;
     if (v === null) return html``;
