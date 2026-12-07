@@ -1733,6 +1733,21 @@ def _disconnect_frame(serial: str) -> controller_manager_pb2.GameplayDataUpdate:
     return frame
 
 
+class _ScriptedFrameCall(_FrameCall):
+    """Serves ``frames`` first, then empty frames every 5 ms without end; counts what it served."""
+
+    def __init__(self, frames):
+        super().__init__()
+        self._scripted = list(frames)
+        self.served = 0
+
+    async def __anext__(self):
+        self.served += 1
+        if self._scripted:
+            return self._scripted.pop(0)
+        return await super().__anext__()
+
+
 class TestNonstopDisconnects:
     """UC-026 A2: a disconnect is a death without respawn; UC-030 BR-003: the 0.3 s startup grace."""
 
@@ -1873,6 +1888,7 @@ class TestNonstopDisconnects:
     async def test_a_disconnected_player_is_dropped_from_the_winner_ranking(self):
         """#2944: the disconnected player has the best score (90) but cannot win; the best connected player does."""
         game, events, call = await _loop_game(time_limit=0.05)
+        game._attach_player_analytics()  # as run() does (base _initialize_players); analytics.enabled is on
         serials = list(game.players)
         gone = serials[0]
         await game._handle_disconnect(gone)  # 1 death: 90
@@ -1890,8 +1906,9 @@ class TestNonstopDisconnects:
         assert game.players[gone].score == 90
         assert game.players[gone].deaths == 1
         analytics = {s["serial"]: s for s in events.get_events_of_type(GameEvent.PLAYER_ANALYTICS)}
-        if analytics:
-            assert analytics[gone]["winner"] is False
+        assert set(analytics) == set(serials)
+        assert analytics[gone]["winner"] is False
+        assert analytics[serials[1]]["winner"] is True
 
     @pytest.mark.uc("UC-026", flow="A2", br=["BR-001"])
     @pytest.mark.uc("UC-026", flow="A4")
@@ -1926,26 +1943,76 @@ class TestNonstopDisconnects:
         assert events.get_events_of_type(GameEvent.GAME_WINNER) == []
         assert events.get_events_of_type(GameEvent.GAME_ENDED)[0]["winner"] == "none"
 
-    @pytest.mark.uc("UC-026", flow="A5", br=["BR-001", "BR-003"])
-    @pytest.mark.asyncio
-    async def test_no_connected_player_at_the_limit_ends_with_no_winner_and_no_tie(self):
-        game, events, call = await _loop_game(time_limit=0.05)
-        for serial in list(game.players):
-            await game._handle_disconnect(serial)  # one by one: no mass-disconnect batch
+    async def _all_but_one_disconnected(self, time_limit):
+        """A game whose players all disconnected one by one except the last (no mass-disconnect batch)."""
+        game, events, call = await _loop_game(time_limit=time_limit)
+        game._attach_player_analytics()  # as run() does; analytics.enabled is on
+        serials = list(game.players)
+        for serial in serials[:-1]:
+            await game._handle_disconnect(serial)
+        return game, events, call, serials[-1]
+
+    async def _assert_ended_at_once_with_no_winner(self, game, events, call):
+        """UC-026 A5: the loop ended on its own before the time limit; no winner, no tie, completed."""
+        assert game._time_limit_reached is False
+        assert game._latched_outcome is not None, "latched when the last disconnect was handled"
+        assert game.game_outcome() == "completed"
         sounds = _record_sounds(game)
-
-        await self._end_at_the_limit(game)
-
+        with patch.object(nonstop_mod, "WINNER_HOLD_SECONDS", 0.0), patch.object(game_clock, "sleep", async_noop):
+            await game._end_game_impl()
         assert events.get_events_of_type(GameEvent.GAME_WINNER) == []
         assert events.get_events_of_type(GameEvent.GAME_TIE) == []
         assert not [m for m in call.messages if m.HasField("game_effect") and m.game_effect.effect == RAINBOW]
         assert not [m for m in call.messages if m.HasField("game_effect") and m.game_effect.effect == FLASH]
         assert Sound.VOX_CONGRATULATIONS not in sounds
         ended = events.get_events_of_type(GameEvent.GAME_ENDED)
-        assert ended[0]["outcome"] == "completed"
-        assert ended[0]["winner"] == "none"
-        for summary in events.get_events_of_type(GameEvent.PLAYER_ANALYTICS):
-            assert summary["winner"] is False
+        assert [(e["outcome"], e["winner"]) for e in ended] == [("completed", "none")]
+        assert "reason" not in ended[0]
+        analytics = events.get_events_of_type(GameEvent.PLAYER_ANALYTICS)
+        assert {a["serial"] for a in analytics} == set(game.players)
+        assert all(a["winner"] is False for a in analytics)
+        assert all(p.deaths == 1 and p.disconnected for p in game.players.values())
+
+    @pytest.mark.uc("UC-026", flow="A5", br=["BR-001", "BR-003"])
+    @pytest.mark.parametrize("time_limit", [60, 0], ids=["time_limit", "unlimited_A1"])
+    @pytest.mark.asyncio
+    async def test_the_game_ends_at_once_when_the_last_controller_disconnects(self, time_limit):
+        """Owner decision: with nobody connected the game ends now, not at the time limit (or never, A1)."""
+        game, events, call, last = await self._all_but_one_disconnected(time_limit)
+        call = _ScriptedFrameCall([_disconnect_frame(last)])
+        game.controller_client = SimpleNamespace(StreamGameplayData=lambda: call)
+
+        await asyncio.wait_for(game._game_loop(), timeout=2)
+
+        assert call.served == 1, "ends on the frame that handled the last disconnect"
+        assert game._elimination_count == 4, "the last disconnect is still an elimination"
+        await self._assert_ended_at_once_with_no_winner(game, events, call)
+
+    @pytest.mark.uc("UC-026", flow="A5", br=["BR-003"])
+    @pytest.mark.asyncio
+    async def test_the_game_ends_before_the_first_frame_when_the_last_disconnect_came_in_the_warm_up(self):
+        game, events, call, last = await self._all_but_one_disconnected(60)
+        game._warmup_disconnects = [last]
+        call = _ScriptedFrameCall([])
+        game.controller_client = SimpleNamespace(StreamGameplayData=lambda: call)
+
+        await asyncio.wait_for(game._game_loop(), timeout=2)
+
+        assert call.served == 0
+        await self._assert_ended_at_once_with_no_winner(game, events, call)
+
+    @pytest.mark.uc("UC-026", flow="A5", br=["BR-003"])
+    @pytest.mark.asyncio
+    async def test_a_force_end_before_the_last_disconnect_keeps_force_ended(self):
+        game, events, call, last = await self._all_but_one_disconnected(60)
+        game.force_end_reason = "operator"  # recorded mid-frame: the loop still runs
+        call = _ScriptedFrameCall([_disconnect_frame(last)])
+        game.controller_client = SimpleNamespace(StreamGameplayData=lambda: call)
+
+        await asyncio.wait_for(game._game_loop(), timeout=2)
+
+        assert game.game_outcome() == "force_ended"
+        assert game._elimination_count == 3, "the kill gate is closed after a force-end: no 4th elimination"
 
     @pytest.mark.uc("UC-026", flow="A2")
     @pytest.mark.asyncio

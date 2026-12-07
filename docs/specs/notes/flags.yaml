@@ -539,7 +539,8 @@ game:
     read_by: [game-coordinator]
     reload: per-game
     note: >-
-      Non-Stop Joust points: `base` per kill and `death_penalty` per death.
+      Non-Stop Joust points: each player starts at `base` and loses `death_penalty` per death
+      (score = max(0, base - deaths x death_penalty), UC-026 BR-001); kills do not count.
   nonstop.spawn_protection_seconds:
     read_by: [game-coordinator]
     reload: per-game
