@@ -465,10 +465,13 @@ class NonstopJoustGame(BaseGameMode):
             logger.info(f"Initial alive players: {len(last_alive_serials)}")
 
             # Disconnects seen during the countdown or warm-up are deaths now, before the
-            # first frame (UC-026 A2). The time limit has not started, so no win check.
+            # first frame (UC-026 A2). The time limit has not started, so no win check;
+            # with no controller left connected the game ends here (A5).
             if self.running:
                 await self._handle_warmup_disconnects()
                 last_alive_serials = await self._send_alive_filter_update(last_alive_serials)
+                if self._end_when_no_player_is_connected():
+                    return
 
             # The controller manager paces the stream: each frame is processed as it
             # arrives, with no sleep in between (a sleep made the loop fall behind and
@@ -506,6 +509,8 @@ class NonstopJoustGame(BaseGameMode):
                 self._time_limit_reached = True
                 self._latch_game_outcome()
                 return True
+            if self._end_when_no_player_is_connected():
+                return True
             await self._announce_time_left()
         except self._STREAM_CALL_ERRORS:
             raise
@@ -513,6 +518,20 @@ class NonstopJoustGame(BaseGameMode):
             loop.frame_failed = True
             raise
         return False
+
+    def _end_when_no_player_is_connected(self) -> bool:
+        """True (outcome latched) once every player's controller has disconnected (UC-026 A5).
+
+        Nobody is left to play or to rank, so the game ends now instead of at the time
+        limit (or never, A1). The latch closes the kill gate (UC-030 step 9); the
+        outcome is ``completed``, or ``force_ended`` when a force-end came first.
+        A batch that trips the mass-disconnect rule raised before this (UC-002 BR-009).
+        """
+        if not self.players or any(not p.disconnected for p in self.players.values()):
+            return False
+        logger.info("Every controller disconnected: ending the game with no winner (UC-026 A5)")
+        self._latch_game_outcome()
+        return True
 
     async def _process_nonstop_frame(self, loop: _LoopState, gameplay_update) -> None:
         """Disconnects, respawns, motion and the alive filter of one frame."""
@@ -778,11 +797,14 @@ class NonstopJoustGame(BaseGameMode):
         force_ended = self.game_outcome() == "force_ended"
         winner = None
         tie = False
-        if self._time_limit_reached and not force_ended and self.players:
+        # A disconnected player is not ranked: it cannot win or tie for the win (UC-026 A2,
+        # BR-001, #2944). With no connected player left there is no winner and no tie (A5).
+        ranked = [p for p in self.players.values() if not p.disconnected]
+        if self._time_limit_reached and not force_ended and ranked:
             # Highest score, tie-break by fewest deaths; a lead still shared is a tie (UC-026 A4)
-            ranking = {p.serial: (p.score, -p.deaths) for p in self.players.values()}
+            ranking = {p.serial: (p.score, -p.deaths) for p in ranked}
             top = max(ranking.values())
-            leaders = [p for p in self.players.values() if ranking[p.serial] == top]
+            leaders = [p for p in ranked if ranking[p.serial] == top]
             if len(leaders) == 1:
                 winner = leaders[0]
             else:
