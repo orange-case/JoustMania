@@ -1,8 +1,10 @@
 /**
  * Stage view (UC-035 A8, BR-017, #2721): `/?view=stage` shows one full-screen
  * picture for the talk instead of the dashboard. One line per player, the
- * thresholds, a marker when a player goes out, and the agent's applied
- * decisions with their rationale. `&replay=<url>` plays a recording,
+ * thresholds, markers when a player is warned, shielded or goes out, a strip of
+ * the newest player events, the music tempo, and the agent's applied decisions
+ * with their rationale. `&window=<s>` sets the seconds shown (default 30),
+ * `&replay=<url>` plays a recording,
  * `&record` adds a button that saves the last 3 min, `&theme=dark|light`
  * forces a theme (the slide passes its own).
  */
@@ -20,6 +22,7 @@ import {
   replayNow,
   sliceSnapshot,
   snapshotRange,
+  windowFrom,
 } from "./stage.js";
 import type { PlayerSeries, Pt, StageDecision, StageSnapshot } from "./stage.js";
 
@@ -28,6 +31,8 @@ export const STAGE_DECIDE_POLL_MS = 2000;
 export const STAGE_REPLAY_FRAME_MS = 250;
 /** Decision cards under the chart. */
 export const STAGE_CARDS = 3;
+/** Player events in the strip above the chart. */
+export const STAGE_FEED = 4;
 
 const W = 1600;
 const H = 760;
@@ -78,6 +83,27 @@ export function valueAt(points: Pt[], t: number): number | null {
   return v ?? (points.length > 0 ? points[0].v : null);
 }
 
+/**
+ * The parts of a player's line while they are in the game: a line stops at the
+ * out (the out point included) and starts again when a newer game has them alive.
+ */
+export function aliveSegments(points: Pt[], outs: { t: number; until?: number; before?: true }[]): Pt[][] {
+  // An out from before the window is dead for the whole series (until a newer game): the first
+  // alive=0 sample is not the out, and acceleration samples land before it.
+  const dead = (t: number): boolean =>
+    outs.some((o) => (o.before === true || t > o.t) && (o.until === undefined || t < o.until));
+  const segments: Pt[][] = [];
+  let cur: Pt[] = [];
+  for (const p of points) {
+    if (dead(p.t)) {
+      if (cur.length > 0) segments.push(cur);
+      cur = [];
+    } else cur.push(p);
+  }
+  if (cur.length > 0) segments.push(cur);
+  return segments;
+}
+
 /** Spread label y positions so no two are closer than `gap` (stable order by y). */
 export function spreadLabels(ys: number[], gap: number, lo: number, hi: number): number[] {
   const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
@@ -110,11 +136,33 @@ export interface StageFrame {
   mode: "live" | "replay";
   metricsOk: boolean;
   decisionsOk: boolean;
+  /** Seconds shown; STAGE_WINDOW_S when absent. */
+  windowS?: number;
+}
+
+export interface FeedItem {
+  t: number;
+  serial: string;
+  icon: string;
+  what: string;
+}
+
+/** The newest player events (outs, warnings, shields), newest first. */
+export function feedItems(s: StageSnapshot, max: number): FeedItem[] {
+  const items: FeedItem[] = [
+    ...s.outs.filter((o) => !o.before).map((o) => ({ t: o.t, serial: o.serial, icon: "✕", what: "out" })),
+    ...(s.events ?? []).map((e) =>
+      e.kind === "warning"
+        ? { t: e.t, serial: e.serial, icon: "⚠️", what: "too fast" }
+        : { t: e.t, serial: e.serial, icon: "🛡️", what: "shield on" },
+    ),
+  ];
+  return items.sort((a, b) => b.t - a.t).slice(0, max);
 }
 
 /** The stage picture as markup (pure). */
 export function renderStage(frame: StageFrame): SafeHtml {
-  const windowMs = STAGE_WINDOW_S * 1000;
+  const windowMs = (frame.windowS ?? STAGE_WINDOW_S) * 1000;
   const from = frame.now - windowMs;
   const s = sliceSnapshot(frame.snapshot, from, frame.now);
   const x = (t: number): number => L + ((t - from) / windowMs) * PLOT_W;
@@ -131,20 +179,20 @@ export function renderStage(frame: StageFrame): SafeHtml {
     grid.push(html`<line class="st-grid" x1="${L}" x2="${W - R}" y1="${y(g)}" y2="${y(g)}" /><text class="st-tick" x="${L - 10}" y="${y(g) + 6}" text-anchor="end">${g} g</text>`);
   }
 
-  const outBySerial = new Map(s.outs.map((o) => [o.serial, o.t]));
   const lines: SafeHtml[] = [];
   const labelY: number[] = [];
   const labelFor: { p: PlayerSeries; color: string; out: boolean }[] = [];
   s.players.forEach((p, i) => {
     if (p.points.length === 0) return;
     const color = PLAYER_COLORS[i % PLAYER_COLORS.length];
-    const outT = outBySerial.get(p.serial);
-    const before = outT === undefined ? p.points : p.points.filter((q) => q.t <= outT);
-    const after = outT === undefined ? [] : p.points.filter((q) => q.t >= outT);
-    lines.push(html`<polyline class="st-line" points="${poly(before)}" stroke="${color}" />`);
-    if (after.length > 1) lines.push(html`<polyline class="st-line st-dead" points="${poly(after)}" stroke="${color}" />`);
-    labelY.push(y(p.points[p.points.length - 1].v));
-    labelFor.push({ p, color, out: outT !== undefined });
+    const segments = aliveSegments(p.points, s.outs.filter((o) => o.serial === p.serial));
+    for (const seg of segments) {
+      if (seg.length > 1) lines.push(html`<polyline class="st-line" points="${poly(seg)}" stroke="${color}" />`);
+    }
+    const last = segments.length > 0 ? segments[segments.length - 1] : [];
+    const out = last.length === 0 || last[last.length - 1].t < p.points[p.points.length - 1].t;
+    labelY.push(y((last.length > 0 ? last[last.length - 1] : p.points[p.points.length - 1]).v));
+    labelFor.push({ p, color, out });
   });
   const spread = spreadLabels(labelY, 26, T + 12, H - B);
   const labels = labelFor.map(
@@ -158,10 +206,20 @@ export function renderStage(frame: StageFrame): SafeHtml {
 
   const bySerial = new Map(s.players.map((p) => [p.serial, p]));
   const outs = s.outs.map((o) => {
+    if (o.before) return html``;
     const p = bySerial.get(o.serial);
     const v = p ? valueAt(p.points, o.t) : null;
     if (v === null) return html``;
     return html`<g class="st-out"><circle cx="${x(o.t)}" cy="${y(v)}" r="11" /><text x="${x(o.t)}" y="${y(v) - 18}" text-anchor="middle">out</text></g>`;
+  });
+
+  const marks = (s.events ?? []).map((e) => {
+    const p = bySerial.get(e.serial);
+    const v = p ? valueAt(p.points, e.t) : null;
+    if (v === null) return html``;
+    return e.kind === "warning"
+      ? html`<circle class="st-warned" cx="${x(e.t)}" cy="${y(v)}" r="7" />`
+      : html`<g class="st-shield"><circle cx="${x(e.t)}" cy="${y(v)}" r="11" /><text x="${x(e.t)}" y="${y(v) - 18}" text-anchor="middle">🛡️</text></g>`;
   });
 
   const acts = s.decisions.map((d) => {
@@ -180,17 +238,30 @@ export function renderStage(frame: StageFrame): SafeHtml {
 
   const cards = [...s.decisions].reverse().slice(0, STAGE_CARDS).map((d) => decisionCard(d, frame.now, bySerial));
 
+  const tempoNow = s.tempo && s.tempo.length > 0 ? s.tempo[s.tempo.length - 1].v : null;
   const chips = html`<span class="st-chip ${frame.mode === "live" ? "st-chip-live" : "st-chip-replay"}">${
     frame.mode === "live" ? "● live" : "▶ replay"
-  }</span>${frame.metricsOk ? "" : html`<span class="st-chip st-chip-warn">no metrics</span>`}${
-    frame.decisionsOk ? "" : html`<span class="st-chip st-chip-warn">no agent traces</span>`
-  }`;
+  }</span>${tempoNow === null ? "" : html`<span class="st-chip st-chip-tempo">🎵 ${tempoNow.toFixed(2)}×</span>`}${
+    frame.metricsOk ? "" : html`<span class="st-chip st-chip-warn">no metrics</span>`
+  }${frame.decisionsOk ? "" : html`<span class="st-chip st-chip-warn">no agent traces</span>`}`;
 
-  return html`<div class="st-top">${chips}<span class="st-legend"><span class="st-key st-key-death"></span>death <span class="st-key st-key-warn"></span>warning <span class="st-key st-key-act"></span>the agent acts</span></div>
+  const colorOf = new Map(s.players.map((p, i) => [p.serial, PLAYER_COLORS[i % PLAYER_COLORS.length]]));
+  const feed = feedItems(s, STAGE_FEED)
+    .filter((f) => bySerial.has(f.serial))
+    .map(
+      (f) =>
+        html`<span class="st-ev" style="border-left-color: ${colorOf.get(f.serial) ?? "currentColor"}">${f.icon} <b>${clip(
+          bySerial.get(f.serial)?.name ?? f.serial,
+          14,
+        )}</b> ${f.what} <span class="st-ev-ago">${agoLabel(frame.now, f.t)}</span></span>`,
+    );
+
+  return html`<div class="st-top">${chips}<span class="st-legend"><span class="st-key st-key-death"></span>out <span class="st-key st-key-warn"></span>rumble <span class="st-key st-key-warned"></span>too fast <span class="st-key st-key-act"></span>the agent acts</span></div>
+<div class="st-feed">${feed.length > 0 ? feed : html`<span class="st-ev st-ev-empty">Player events show up here.</span>`}</div>
 <svg class="st-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Acceleration per player">
-${grid}${thresholds}${lines}${outs}${acts}${labels}${empty}
+${grid}${thresholds}${lines}${marks}${outs}${acts}${labels}${empty}
 </svg>
-<div class="st-cards">${cards.length > 0 ? cards : html`<div class="st-card st-card-empty">No agent action yet in this minute.</div>`}</div>`;
+<div class="st-cards">${cards.length > 0 ? cards : html`<div class="st-card st-card-empty">No agent action yet.</div>`}</div>`;
 }
 
 function decisionCard(d: StageDecision, now: number, bySerial: Map<string, PlayerSeries>): SafeHtml {
@@ -232,7 +303,8 @@ export async function startStageView(doc: Document = document, win: Window = win
     }`,
   );
   const root = doc.getElementById("stage") as HTMLElement;
-  const paint = (frame: StageFrame): void => setHtml(root, renderStage(frame));
+  const windowS = windowFrom(search);
+  const paint = (frame: StageFrame): void => setHtml(root, renderStage({ ...frame, windowS }));
 
   const replay = params.get("replay");
   if (replay) {
@@ -253,7 +325,7 @@ export async function startStageView(doc: Document = document, win: Window = win
     const frame = (): void =>
       paint({
         snapshot: recording as StageSnapshot,
-        now: replayNow(range, Date.now() - started, STAGE_WINDOW_S * 1000),
+        now: replayNow(range, Date.now() - started, windowS * 1000),
         mode: "replay",
         metricsOk: true,
         decisionsOk: true,
@@ -274,10 +346,13 @@ export async function startStageView(doc: Document = document, win: Window = win
     if (metricsBusy) return;
     metricsBusy = true;
     try {
-      const m = await readMetrics(STAGE_WINDOW_S);
+      const m = await readMetrics(windowS);
       metricsOk = m.ok;
       // A failed read keeps the last picture (A8 step 5).
-      if (m.ok) snapshot = { ...snapshot, players: m.players, warning: m.warning, death: m.death, outs: m.outs };
+      if (m.ok) {
+        const { players, warning, death, outs, events, tempo } = m;
+        snapshot = { ...snapshot, players, warning, death, outs, events, tempo };
+      }
       draw();
     } finally {
       metricsBusy = false;
@@ -306,6 +381,8 @@ export async function startStageView(doc: Document = document, win: Window = win
         death: m.death,
         outs: m.outs,
         decisions: d ?? [],
+        events: m.events,
+        tempo: m.tempo,
       };
       download(`stage-${new Date().toISOString().replace(/[:.]/g, "-")}.json`, rec, doc);
     })();
