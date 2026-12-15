@@ -27,7 +27,9 @@ END_EVENTS = ("game_ended", "game_force_ended", "game_error", "game_start_error"
 
 async def _press(mock, serial: str, button: int) -> None:
     for pressed in (True, False):
-        await mock.SimulateButton(mock_pb2.ButtonRequest(serial=serial, button=button, pressed=pressed))
+        await mock.SimulateButton(
+            mock_pb2.ButtonRequest(serial=serial, button=button, pressed=pressed)
+        )
         await asyncio.sleep(0.05)
 
 
@@ -38,7 +40,9 @@ async def play(players: int, hold: float, end_timeout: float) -> dict:
     game_addr = f"{addr('GAME_COORDINATOR_HOST', 'game-coordinator')}:{addr('GAME_COORDINATOR_PORT', '50053')}"
     menu_addr = f"{addr('MENU_HOST', 'menu')}:{addr('MENU_PORT', '50054')}"
     async with (
-        grpc.aio.insecure_channel(addr("MOCK_CONTROLLER_ADDR", "controller-manager:50062")) as mock_ch,
+        grpc.aio.insecure_channel(
+            addr("MOCK_CONTROLLER_ADDR", "controller-manager:50062")
+        ) as mock_ch,
         grpc.aio.insecure_channel(game_addr) as game_ch,
         grpc.aio.insecure_channel(menu_addr) as menu_ch,
     ):
@@ -55,17 +59,27 @@ async def play(players: int, hold: float, end_timeout: float) -> dict:
         for serial in serials:
             await _press(mock, serial, mock_pb2.ButtonRequest.Button.MOVE)
         await menu.ProcessInput(
-            menu_pb2.ProcessInputRequest(input_type="web_command", data={"command": "select_game", "game_name": "JoustFFA"})
+            menu_pb2.ProcessInputRequest(
+                input_type="web_command",
+                data={"command": "select_game", "game_name": "JoustFFA"},
+            )
         )
         for serial in serials:
             await _press(mock, serial, mock_pb2.ButtonRequest.Button.TRIGGER)
         started = await menu.ProcessInput(
-            menu_pb2.ProcessInputRequest(input_type="web_command", data={"command": "start_game"})
+            menu_pb2.ProcessInputRequest(
+                input_type="web_command", data={"command": "start_game"}
+            )
         )
         if not started.success:
             raise SystemExit("start_game was rejected")
 
-        result = {"game_id": "", "outcome": "timeout", "players": players, "held_s": round(hold)}
+        result = {
+            "game_id": "",
+            "outcome": "timeout",
+            "players": players,
+            "held_s": round(hold),
+        }
         killer: asyncio.Task | None = None
 
         async def kill_all_but_one() -> None:
@@ -97,7 +111,12 @@ async def play(players: int, hold: float, end_timeout: float) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--players", type=int, default=8)
-    parser.add_argument("--hold", type=float, default=110.0, help="seconds the game runs before it is ended")
+    parser.add_argument(
+        "--hold",
+        type=float,
+        default=110.0,
+        help="seconds the game runs before it is ended",
+    )
     parser.add_argument("--end-timeout", type=float, default=60.0)
     args = parser.parse_args()
     print(json.dumps(asyncio.run(play(args.players, args.hold, args.end_timeout))))
