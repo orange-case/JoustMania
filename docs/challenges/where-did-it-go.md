@@ -150,7 +150,33 @@ Template, one row per backend and shape. Fill the backend's answer and the groun
 - A `log_event` game in a process without OTLP logging runs as `span_event` and records that
   shape on the root span.
 
-## 7. References
+## 7. What a booth sequence needs (for the booth spec)
+
+For "one game per shape, reset after" (steps 1 to 9 of UC-100, three games). Nothing here is built; the
+booth script, when there is one, has to do this:
+
+1. **Before the first game:** `GET /flags/observability/telemetry.moment_shape` shows no overlay.
+2. **Per shape, before the game starts:** `PUT` the shape (section 2, writer `stage`) and wait for the 200. The
+   coordinator reads the flag once at game start (BR-002), so the PUT must land before the game is started, and
+   the game must not be started while the observability provider is still syncing (admission waits up to 5 s).
+3. **Game id capture:** no flag or script call returns it. Read `game.id` (`game_<12 hex>`) from the new game's
+   root span, together with `telemetry.moment_shape` (the check of section 2): the newest root span of the mode
+   in Jaeger, or the game's `GetGameState` / `ListGames`. The ground truth and every backend query use that id.
+   A game whose root span shows another shape is not counted (A1): the sequence must repeat that shape.
+4. **After the game ends normally:** read the `challenge.ground_truth` events (a force-ended game has none, A5).
+5. **After the third game, always, also after a failed or aborted round:** `DELETE
+   /flags/observability/telemetry.moment_shape` (clears the stack overlay for this one flag), then confirm the
+   next game's root span shows `span_event`. Prefer this to `DELETE /flags/observability?writer=stage`, which
+   clears every in-memory overlay the `stage` writer set in the set, other stage flags included.
+6. The reset is the booth's duty, not the game's: a forgotten overlay survives coordinator restarts and changes
+   every later game, shadow games included (BR-007).
+
+Not verified live: this document was checked against the code, the specs and the unit and contract tests only.
+No game was run per shape against the local backends (no container access in the session that wrote this
+section), so the 2 s and 6 s arrival times of section 3 and the Jaeger and log-store steps are unconfirmed
+on a running stack. Do that in the dry run.
+
+## 8. References
 
 - [UC-100](../use_cases/UC-100.md) Find a Game Moment in Every Shape
 - FR-216 to FR-219 and NFR-060 in [requirements.md](../requirements.md)
