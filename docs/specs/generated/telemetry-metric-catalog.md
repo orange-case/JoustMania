@@ -47,7 +47,7 @@ The totals (the number of names, of names without a consumer and of names never 
 | `game_intervention_dispatch_failures_total` | counter | `type`, `reason` | game-coordinator | yes | grafana |  |
 | `game_interventions_total` | counter | `type`, `objective`, `blocked`, `block_reason` | game-coordinator | yes | grafana, tools |  |
 | `game_loop_frame_consistency_percent` | gauge | `game_kind`, `game_id` | game-coordinator | yes | grafana | #1471; one series per live game, removed when it ends and at retire |
-| `game_loop_frames_dropped_total` | counter | `mode` | game-coordinator | yes | grafana |  |
+| `game_loop_frames_dropped_total` | counter | `mode` | game-coordinator | yes | grafana, scripts |  |
 | `game_loop_jitter_seconds` | gauge | `game_kind`, `game_id` | game-coordinator | yes | grafana | #1471; one series per live game, removed when it ends and at retire |
 | `game_music_tempo` | gauge | `game_kind`, `game_id` | game-coordinator | yes | agent, grafana |  |
 | `game_near_death_events_total` | counter | `serial`, `game_mode` | game-coordinator | yes | grafana, scripts |  |
@@ -75,7 +75,7 @@ The totals (the number of names, of names without a consumer and of names never 
 | `game_shield_group_grants` | gauge | `game_kind`, `game_id` | game-coordinator | yes | agent |  |
 | `game_shield_hold_setting` | gauge | `setting`, `game_kind`, `game_id`, `experiment_id`, `arm` | game-coordinator | yes | agent |  |
 | `game_started_total` | counter | `mode`, `game_kind` | game-coordinator | yes | grafana |  |
-| `game_trace_spans_delivered` | gauge | `game_id` | game-coordinator | yes | grafana |  |
+| `game_trace_spans_delivered` | gauge | `game_id` | game-coordinator | yes | grafana, scripts |  |
 | `grpc_client_errors_total` | counter | `service`, `method`, `code` | lib (`lib/grpc_metrics.py`) | yes | grafana | #1426; mid-stream errors and the HID adapters counted, a cancel by the caller is not; the Go agent and connect-proxy are not covered (telemetry.md §6) |
 | `grpc_client_request_duration_seconds` | histogram | `service`, `method` | lib (`lib/grpc_metrics.py`) | yes | grafana | #1426; a stream is timed once, at its end |
 | `menu_button_dispatch_seconds` | histogram | `event_type` | menu | yes | (none) | reader: tests/service/test_uc002_button_stream_reconnect.py |
@@ -88,4 +88,4 @@ The totals (the number of names, of names without a consumer and of names never 
 | `process_cpu_seconds_total` | counter | (none) | audio, controller-manager, game-coordinator, menu, operator-pad, pairing-daemon | yes (each service) | grafana |  |
 | `process_resident_memory_bytes` | gauge | (none) | audio, controller-manager, game-coordinator, menu, operator-pad, pairing-daemon | yes (each service) | grafana |  |
 | `process_threads` | gauge | (none) | audio, controller-manager, game-coordinator, menu, operator-pad, pairing-daemon | yes (each service) | grafana |  |
-| `stowaway_trace_spans_delivered` | gauge | `game_id` | stowaway | yes | grafana |  |
+| `stowaway_trace_spans_delivered` | gauge | `game_id` | stowaway | yes | grafana, scripts |  |

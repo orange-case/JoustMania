@@ -15,6 +15,10 @@ largest round whose trace it still shows whole. Results are shown side by side, 
 - **The case's own ceiling.** Once per stack version, on the stage Pi, run the rounds with the padding on the
   Pi in the booth's setup and record the largest round the case carries in NFR-062 (UC-103 BR-008). Rounds
   above it take their padding from a laptop. A stack without a recorded ceiling does not run the challenge.
+  `scripts/span-rounds.sh` plays the rounds on mock controllers and prints per round the coordinator's and
+  `stowaway`'s delivered counts, the dropped game-loop frames and the spans the collector refused; run it
+  with `--endpoint URL` to send the padding from the machine running it to a local OTLP gRPC sink
+  instead of the stack's collector. A run on another machine is a laptop measurement, not the Pi's ceiling.
 - **The agent is protected.** The collector drops the per-sample spans from the agent's copy of the traces
   (`filter/agent_per_sample`) and the padding is synthetic, so the agent never gets either (UC-103 BR-005).
 
