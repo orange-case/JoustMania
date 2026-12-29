@@ -72,20 +72,17 @@ flag may only tighten it ([C-034](requirements.md)). Reviewers flag a new env-on
 | Use cases | [use_cases.puml](use_cases.puml), [use_cases/UC-xxx.md](use_cases/) | `use-case-diagram`, `use-case-spec` | Actor goals, main success scenario, alternative flows, business rules |
 | Technical specs | [specs/services.md](specs/services.md), [specs/flags.md](specs/flags.md), [specs/telemetry.md](specs/telemetry.md), [specs/decide-contract.md](specs/decide-contract.md) | (repo convention) | Ports, RPCs, flag catalog, span / metric / attribute names, the decision contract |
 
-The AIUP skills come from the stack-agnostic `aiup-core` plugin, enabled for everyone
-at project scope in `.claude/settings.json` (#1259, #1263; marketplace
-[`AI-Unified-Process/marketplace`](https://github.com/AI-Unified-Process/marketplace),
-the successor of the archived `martinellich/aiup-marketplace`; auto-update off, so a
-plugin update is a reviewed PR). The skills we use: `requirements`, `entity-model`,
+The AIUP skills come from the stack-agnostic `aiup-core` package of
+[`AI-Unified-Process/marketplace`](https://github.com/AI-Unified-Process/marketplace).
+They are copied into [.agents/skills/](../.agents/skills/README.md), so every coding agent
+has them after a clone, and pinned in `skills-lock.json`, so an update is a reviewed PR.
+`spec-review` is a link to our patched copy in `scripts/aiup/spec-review/`. The skills we use: `requirements`, `entity-model`,
 `use-case-diagram`, `use-case-spec`, `spec-review` (cross-file lint, trace matrix,
-HTML report) and `test-case` (end-to-end test case documents). The plugin also ships
-`business-process` (BPMN) and `reverse-engineer`, which JoustMania does not use. The
+HTML report) and `test-case` (end-to-end test case documents). The package has
+more skills, which JoustMania does not use. The
 stack-specific plugins of that marketplace (Vaadin/jOOQ, Angular/JPA, ...) are not
-enabled. The plugin also brings the Context7 MCP server (`plugin:aiup-core:context7`),
-which stays enabled by maintainer decision; disable it per user if you do not want it.
-To opt out of the whole plugin for yourself, set
-`"enabledPlugins": {"aiup-core@ai-unified-process-marketplace": false}` in your
-git-ignored `.claude/settings.local.json`. Use the skills when you write or extend the corresponding
+used. The Context7 MCP server, which stays enabled by maintainer decision, is in
+`.mcp.json`; decline it per user if you do not want it. Use the skills when you write or extend the corresponding
 artefact so the format stays uniform; the technical specs are a JoustMania
 convention on top of AIUP, because flags, telemetry names and the decide contract
 are where docs drifted from code in the past.
