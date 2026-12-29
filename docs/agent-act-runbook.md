@@ -7,7 +7,7 @@ the operator script for the agentic control stack (issues #722–#730).
 For the design behind each flag and span, see the
 [agent README](../services/agent/README.md) and
 [feature-flags guide](feature-flags.md). For where to look in Jaeger/Grafana/VictoriaMetrics,
-see the observability section of `.claude/rules/development.md`.
+see the observability section of `.agents/rules/development.md`.
 
 ---
 

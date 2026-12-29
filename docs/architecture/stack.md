@@ -3,7 +3,7 @@
 **For the agent:** read before writing code. This file is the AI Unified Process (aiup-core 3.x) record of the
 technical layers: which skill builds and tests each layer. JoustMania has no AIUP layer plugin (none fits Python gRPC,
 a Go agent, a TypeScript dashboard, Rust HID and docker compose); every skill below is a **repo skill** in
-[.claude/skills/](../../.claude/skills/README.md), not a plugin skill (#2079, option 1). The core construction commands
+[.agents/skills/](../../.agents/skills/README.md), not a plugin skill (#2079, option 1). The core construction commands
 (`/use-case-implement`, `/use-case-test`, `/test-case-implement`) read the Skill / Test skill columns; our skills stay
 the per-layer workhorses.
 
@@ -32,7 +32,7 @@ the per-layer workhorses.
 A use case is tested once, in the first row its `**Layers:**` line names (none of our use cases carry that line yet,
 so the first row, the integration layer, applies to cross-service flows; single-service flows are covered by the
 service-level tests). `Tested` status still requires the full bar in
-[.claude/skills/coverage-check](../../.claude/skills/coverage-check/SKILL.md): every main step and alternative flow
+[.agents/skills/coverage-check](../../.agents/skills/coverage-check/SKILL.md): every main step and alternative flow
 has a tagged test.
 
 **E2E scope:** Use cases and test cases

@@ -36,8 +36,8 @@ The brief gives you the issue, scope and decisions. Everything else is here: do 
    git fetch origin && git worktree add .worktrees/<slug> -b <type>/<slug> origin/main
    ```
    Work with absolute paths inside it; confirm with `git -C <wt> branch --show-current`.
-3. **Spec first (AIUP, CLAUDE.md).** If the brief names a plan file (`<scratchpad>/<N>-plan.md`), read it first
-   (`.claude/agents/implementer.md`, "Plan first"). When observable behaviour changes:
+3. **Spec first (AIUP, AGENTS.md).** If the brief names a plan file (`<scratchpad>/<N>-plan.md`), read it first
+   (`.agents/roles/implementer.md`, "Plan first"). When observable behaviour changes:
    - update the UC / FR / NFR text and `docs/specs/*` (flags, telemetry, services, decide contract) in the same PR;
    - new IDs take the next free number: `grep` docs AND `gh pr list --state open --search "UC-0xx"` / the open
      PR diffs for collisions; when agents run in parallel on one UC, reserve A-/BR- ranges in the brief;
@@ -45,11 +45,11 @@ The brief gives you the issue, scope and decisions. Everything else is here: do 
    - no behaviour change: `Spec changes: none: <reason>` + the `no-spec-change` label.
 4. **Test first.** At least one new test must FAIL without the fix: write it, run it red, then fix.
    Tag it: `@pytest.mark.uc("UC-040", flow="A2", br=[...])`, Go `// UC: UC-040 A2` + `UC-040/A2 ...`
-   subtests, vitest `describe('UC-040: ...')`, shell `# UC:` header (`.claude/skills/README.md`).
+   subtests, vitest `describe('UC-040: ...')`, shell `# UC:` header (`.agents/skills/README.md`).
 5. **Implement** the smallest change that satisfies the spec. Per-layer detail: `/implement`, `/pytest-test`,
    `/go-test`, `/integration-test`.
 6. **Gates.** `make pr-gates` (auto-detects from the diff; `SERVICE=menu,agent` to force). Fix every FAIL.
-   Agents send gate and test-suite runs to the Haiku `gate-runner` agent (`.claude/agents/gate-runner.md`),
+   Agents send gate and test-suite runs to the `light` `gate-runner` role (`.agents/roles/gate-runner.md`),
    which keeps the logs out of your context; the `implementer` agent says when.
    The service tier (T2) runs locally only for harness / stack changes (full) or for the `tests/service/**/test_*.py`
    files you edit (`make test-service SERVICE_TESTS=<files>`). For product paths (lib, coordinator, menu, ...) the
@@ -57,7 +57,7 @@ The brief gives you the issue, scope and decisions. Everything else is here: do 
    PASS as tier coverage.
    Integration (`make test-dev`) only when the brief asks or the change is cross-service.
 7. **Commit.** Conventional Commits (`fix(menu): ...`, `feat(agent): ...`), small and focused, ending with
-   the attribution lines from the session's system reminder (never a hard-coded model name). A failing pre-commit hook may
+   the attribution lines your tool asks for, if any (never a hard-coded model name). A failing pre-commit hook may
    have reformatted files: re-stage and make a NEW commit.
 8. **PR.**
    ```bash
@@ -66,7 +66,7 @@ The brief gives you the issue, scope and decisions. Everything else is here: do 
    gh pr edit <PR> --add-label <labels>     # labels start no CI run (#1527); `ci-full` re-runs it in full
    ```
    Body follows `.github/PULL_REQUEST_TEMPLATE.md`: Summary, `Spec changes:`, Changes, Test Plan,
-   `Part of #N` (never `closes`/`fixes`), last line `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+   `Part of #N` (never `closes`/`fixes`), last line the "Generated with ..." line of the tool you run in, if it has one.
    Labels: `ci-full` when Dockerfiles, images, protos or dependencies change; `no-spec-change` when no spec applies.
 9. **Report** (below) and end.
 

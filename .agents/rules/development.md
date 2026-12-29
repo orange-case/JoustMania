@@ -6,7 +6,7 @@ Exact contracts live in `docs/specs/` (services, flags, telemetry, decide contra
 - Disable OTEL in `conftest.py`: call `disable_telemetry_for_tests()` and `disable_metrics_for_tests()` from `lib.telemetry` / `lib.otel_metrics`
 - Verify metrics: `@patch("services.<svc>.metrics.<metric_name>")`
 - Mock collaborators with `create_autospec` / `spec_set`, not a bare `MagicMock` (#1272)
-- Tag new tests with the spec unit they cover: `@pytest.mark.uc("UC-040", flow="A2")` / Go `// UC: UC-040 A2` (see `.claude/skills/README.md`)
+- Tag new tests with the spec unit they cover: `@pytest.mark.uc("UC-040", flow="A2")` / Go `// UC: UC-040 A2` (see `.agents/skills/README.md`)
 - After `.proto` changes: `make protos` then `make test`
 
 ## Metrics and spans

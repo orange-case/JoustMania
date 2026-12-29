@@ -33,21 +33,21 @@ line; when code and spec disagree they stop and propose a spec change.
 | `pytest-test` | `services/*/tests`, `lib/tests` | Unit tests |
 | `go-test` | `services/agent/**/*_test.go` | Unit tests |
 | `integration-test` | `tests/integration` | End-to-end (our `playwright-test`) |
-| `coverage-check` | nothing (delegates to the read-only `uc-coverage` agent in `.claude/agents/`) | Coverage audit |
+| `coverage-check` | nothing (delegates to the read-only `uc-coverage` agent in `.agents/roles/`) | Coverage audit |
 | `implement-issue` | one issue end to end: worktree, spec, code, tests, PR (then stops) | Orchestration |
 | `review-pr` | nothing (review worktree removed at the end) | Review |
 
-Agents in `.claude/agents/` that run these workflows:
+Roles in `.agents/roles/` that run these workflows:
 
-| Agent | Model | Role |
+| Role | Model | Role |
 |---|---|---|
-| `implementer` | sonnet (opus for hot path, concurrency, safety) | runs `implement-issue` (and its fixer mode); delegates gates and test runs to `gate-runner`, broad searches to `Explore` |
-| `gate-runner` | haiku | runs only `scripts/ci/gate-run.sh` (allow-list enforced in code) for `make pr-gates` or test commands (repeat counts, mutation checks) in one worktree; every call is a foreground call (the script runs the job detached and the agent reruns it while it reports `PENDING`, #2036), never `run_in_background`; logs to files, relays the script's verdict and at most 20 failing lines; never edits |
-| `pr-reviewer` | sonnet (opus for features, hot path, concurrency, safety, CI) | runs `review-pr` (full, adversarial, delta); mutation checks in a separate worktree, gates via `gate-runner`, never edits the PR; known flakes in `.claude/known-flakes.md` |
-| `pr-merger` | haiku | arm, sweep and merge mechanics after a clean review (below) |
+| `implementer` | `standard` (`deep` for hot path, concurrency, safety) | runs `implement-issue` (and its fixer mode); delegates gates and test runs to `gate-runner`, broad searches to a searcher |
+| `gate-runner` | `light` | runs only `scripts/ci/gate-run.sh` (allow-list enforced in code) for `make pr-gates` or test commands (repeat counts, mutation checks) in one worktree; every call is a foreground call (the script runs the job detached and the agent reruns it while it reports `PENDING`, #2036), never a background run; logs to files, relays the script's verdict and at most 20 failing lines; never edits |
+| `pr-reviewer` | `standard` (`deep` for features, hot path, concurrency, safety, CI) | runs `review-pr` (full, adversarial, delta); mutation checks in a separate worktree, gates via `gate-runner`, never edits the PR; known flakes in `.agents/known-flakes.md` |
+| `pr-merger` | `light` | arm, sweep and merge mechanics after a clean review (below) |
 | `uc-coverage` | inherit | read-only coverage audit behind `coverage-check` |
 
-After a clean review, hand the PR to the Haiku `pr-merger` agent (`.claude/agents/pr-merger.md`) with
+After a clean review, hand the PR to the `light` `pr-merger` role (`.agents/roles/pr-merger.md`) with
 `arm <PR> <full reviewed sha>` (#1809): it runs `scripts/ci/safe-merge.sh --arm`, reports `ARMED` and stops;
 GitHub queues and merges. Later, `sweep` runs `scripts/ci/merge-sweep.sh` (dequeue UNMERGEABLE entries,
 re-arm an ejected reviewed head once, close the issues in `## Merge notes`) and removes merged worktrees.
@@ -90,7 +90,7 @@ postcondition of the use case: `Pre-<n>`, `Post-S-<n>`, `Post-F-<n>`, numbered i
 A use case may be `Tested` only when every main scenario and alternative flow has a tagged test, it carries no open
 blocking `Known gap` line, and every FR on its `Requirements:` line can be `Verified` (every other use case listing that FR is
 `Tested`): a use case is never above the weakest FR on its `Requirements:` line (docs/CONTRIBUTING.md "Status
-vocabularies"; same rule as `.claude/agents/uc-coverage.md` Step 5).
+vocabularies"; same rule as `.agents/roles/uc-coverage.md` Step 5).
 A stated `Known gap` on a precondition, a postcondition, an NFR or a clause that only an e2e or hardware run can assert does not block `Tested`; a `Known gap` on a main step, an alternative flow or a BR does. (maintainer rule, #1725)
 An NFR may be `Verified` only when a test tagged with its id measures or checks the stated limit.
 Find them with `grep -rn 'mark.nfr("NFR-014"' services lib tests` and `grep -rn '^// NFR: .*NFR-012' services`.

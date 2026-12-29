@@ -16,20 +16,20 @@ argument-hint: "#PR [delta <old>..<new>] [previous findings file]"
 # Review PR (JoustMania)
 
 Review, do not fix. Never push to the PR branch. Agents run this as the `pr-reviewer` agent
-(`.claude/agents/pr-reviewer.md`), which also carries the standing rules for worktrees, mutation checks and gates.
+(`.agents/roles/pr-reviewer.md`), which also carries the standing rules for worktrees, mutation checks and gates.
 
 ## Depth by PR type
 
 | PR type | Depth | Model |
 |---|---|---|
-| Docs-only, test-only, config/label tweaks | Short check: diff only, gates that apply, no mutation check | `sonnet` |
-| Delta re-check of fix commits | Delta mode (below): diff `<old>..<new>` + previous findings | `sonnet` |
-| Ordinary feature / bugfix | Full review, mutation check on the main fix | `opus` |
-| Hot path (game loop, death detection, motion stream), concurrency, pairing / BlueZ, safety gates (kill-switch, fail-closed flags, interventions), CI / build / release | Full adversarial review: hunt races, fail-open paths, stale-image traps; mutation check on every fix | `opus` |
+| Docs-only, test-only, config/label tweaks | Short check: diff only, gates that apply, no mutation check | `standard` |
+| Delta re-check of fix commits | Delta mode (below): diff `<old>..<new>` + previous findings | `standard` |
+| Ordinary feature / bugfix | Full review, mutation check on the main fix | `deep` |
+| Hot path (game loop, death detection, motion stream), concurrency, pairing / BlueZ, safety gates (kill-switch, fail-closed flags, interventions), CI / build / release | Full adversarial review: hunt races, fail-open paths, stale-image traps; mutation check on every fix | `deep` |
 
 The orchestrator picks the model from this table; when you are the wrong depth for the PR, say so in one line.
 
-**Plan check.** When the brief names a plan file (`<scratchpad>/<N>-plan.md`, see `.claude/agents/implementer.md` "Plan first"),
+**Plan check.** When the brief names a plan file (`<scratchpad>/<N>-plan.md`, see `.agents/roles/implementer.md` "Plan first"),
 also check the PR against it (the plan as folded after the opposer, `<scratchpad>/<N>-opposer.md`, when one exists). Report a listed affected path the PR ignores, a listed test that is missing, or an
 unexplained deviation as a finding.
 
@@ -43,8 +43,8 @@ unexplained deviation as a finding.
   ```
 - Never modify the author's worktree, never `git reset --hard` or `git stash` in any shared worktree, never touch
   the running stack. Throwaway containers on free ports with `--rm` are fine.
-- Known local flakes (a failure that matches is named, not blamed on the PR): [`.claude/known-flakes.md`](../../known-flakes.md).
-- Curated lessons (mutation recipes, gate-run and flag traps, CI and queue behaviour, coordinator and agent patterns, known false positives): read [`.claude/review-lessons.md`](../../review-lessons.md) before a full or adversarial review, and before a short review of a docs PR.
+- Known local flakes (a failure that matches is named, not blamed on the PR): [`.agents/known-flakes.md`](../../known-flakes.md).
+- Curated lessons (mutation recipes, gate-run and flag traps, CI and queue behaviour, coordinator and agent patterns, known false positives): read [`.agents/review-lessons.md`](../../review-lessons.md) before a full or adversarial review, and before a short review of a docs PR.
 - Quiet output: `-q --tb=short`, `| tail`. Long notes go to `<scratchpad>/review-<PR>.md`.
 
 ## Steps (full review)
@@ -60,12 +60,12 @@ unexplained deviation as a finding.
    gate pass itself. Review every such hunk adversarially (whatever the PR type): the gate must stay
    `merge_group`-only, read-only, fail closed and keyed to the PR's current head; name the files in the verdict.
 3. **Mutation check.** In a SEPARATE detached worktree (`review-<PR>-mut`; the `pr-reviewer` agent rules), revert or weaken the core fix (`git show <fix> -- <file> | git apply -R`
-   or a one-line edit), run the new tests: at least one must FAIL (hand the run to the Haiku `gate-runner` agent with
+   or a one-line edit), run the new tests: at least one must FAIL (hand the run to the `light` `gate-runner` role with
    `run x1 expect fail -- <command>`; it reports `MUTATION CAUGHT (assertion)`, `CAUGHT? (non-test error)` (not
    proof: read the log) or `MUTATION NOT CAUGHT`). Remove that worktree afterwards (never `git checkout <ref> -- <file>` in a worktree that holds work). No failing test = a blocking finding.
 4. **Gates.** `make pr-gates` in the review worktree (`BASE=origin/main`), run through `gate-runner`
    (`<review worktree>` + `gates BASE=origin/main`) so only its summary enters your context. Call gate-runner
-   in the foreground and never start gates with `run_in_background` (#2036: the agent idles and hands back early).
+   in the foreground and never start gates in the background (#2036: the agent idles and hands back early).
    **Exception, diff only under `scripts/**`:** no `make pr-gates` (it selects the container service gate). Run
    `make lint` and the relevant `scripts/tests/test-*.sh` yourself with the fail-loud stub first on `PATH`:
    `unset COMPOSE DOCKER; PATH=<repo>/scripts/tests/lib/fail-docker:$PATH FLAG_SERVICE_URL=http://127.0.0.1:9 bash scripts/tests/test-X.sh`.

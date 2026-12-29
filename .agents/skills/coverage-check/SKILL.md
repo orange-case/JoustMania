@@ -25,8 +25,8 @@ disallowed-tools: Edit Write NotebookEdit Bash
 
 ## Instructions
 
-Audit $ARGUMENTS and present the report. This skill is the front door to the read-only `uc-coverage`
-sub-agent (`.claude/agents/uc-coverage.md`, tools Read / Grep / Glob only). The audit checklist (units,
+Audit the ids you were given and present the report. This skill is the front door to the read-only `uc-coverage`
+sub-agent (`.agents/roles/uc-coverage.md`, tools Read / Grep / Glob only). The audit checklist (units,
 tag patterns, verdicts, status rule, report shape) lives there and is deliberately not repeated here, so
 the two cannot drift. Your job: parse, delegate, present faithfully, offer next steps. **You do not fix
 what it finds**, and you use only Read / Grep / Glob yourself.

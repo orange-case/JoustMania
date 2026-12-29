@@ -17,7 +17,7 @@ argument-hint: "UC-XXX [flow or BR ids to limit to]"
 
 ## Instructions
 
-Write or reconcile Go tests in `services/agent` for the use case $ARGUMENTS. The use case specification
+Write or reconcile Go tests in `services/agent` for the use case you were given (UC id, optionally flow or BR ids to limit to). The use case specification
 (plus `docs/specs/decide-contract.md`, `flags.md` §3 and `telemetry.md` §4 for the agent) is the oracle:
 assert the outcomes, reasons, span names and attributes the spec names, verbatim.
 

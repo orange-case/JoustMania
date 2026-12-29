@@ -2,8 +2,8 @@
 
 Curated, durable lessons for the `pr-reviewer` agent and the `review-pr` skill, distilled from reviewer notes
 (2026-10, #1236 to #2028). Each line is what to check and why. Each section carries a "verified against main" marker: past a few weeks, re-check before relying on one. Verify against the code before relying on one: a
-lesson that no longer holds is deleted, not kept. Rules already in `CLAUDE.md`, `.claude/rules/` and
-`.claude/skills/review-pr/SKILL.md` are not repeated here; local flakes live in [known-flakes.md](known-flakes.md).
+lesson that no longer holds is deleted, not kept. Rules already in `AGENTS.md`, `.agents/rules/` and
+`.agents/skills/review-pr/SKILL.md` are not repeated here; local flakes live in [known-flakes.md](known-flakes.md).
 
 ## Mutation recipes
 

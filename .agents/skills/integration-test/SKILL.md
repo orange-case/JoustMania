@@ -18,7 +18,7 @@ argument-hint: "UC-XXX | TC-XXX [flow ids to limit to]"
 
 ## Instructions
 
-Write or reconcile an end-to-end test for $ARGUMENTS in `tests/integration/`. It drives the system the
+Write or reconcile an end-to-end test for the UC or TC id you were given (optionally limited to flow ids) in `tests/integration/`. It drives the system the
 way the actor does (mock controller buttons and motion, menu RPCs, flag-service writes) and observes only
 what the spec says is observable: game / menu events, flag values (flag service `GET`, flagd), spans in
 Jaeger, controller LEDs.

@@ -107,7 +107,7 @@ are where docs drifted from code in the past.
 3. **Implement and test.** New tests carry a traceability tag for the spec unit they
    cover: `@pytest.mark.uc("UC-040", flow="A2", br=["BR-001"])` in pytest, a
    `// UC: UC-040 A2` line above `func Test…` plus `UC-040/A2 …` subtest names in Go,
-   the same `// UC:` line above `#[test] fn …` in Rust, `describe('UC-040: …')` in the dashboard (see [.claude/skills/README.md](../.claude/skills/README.md)).
+   the same `// UC:` line above `#[test] fn …` in Rust, `describe('UC-040: …')` in the dashboard (see [.agents/skills/README.md](../.agents/skills/README.md)).
    A docstring or comment alone does not count. Existing tests are retagged per area
    (backlog); a UC returns to `Tested` when `/coverage-check` shows full tagged coverage.
 4. **Close the loop.** When the code ships, move the status forward
@@ -436,7 +436,7 @@ script reports `QUEUED` (exit 6) without touching issues, and with `--wait-queue
 `merge_group` run and ends in the normal `MERGED` path or `EJECTED` (exit 7). `--arm` (#1809, the default agent
 flow) instead posts the `Reviewed head` status on the full reviewed SHA, enables auto-merge and exits 8 (`ARMED`)
 without waiting; `scripts/ci/merge-sweep.sh` then dequeues UNMERGEABLE queue entries, re-arms an ejected reviewed
-head at most once (`--rearm`: no new status, the newest must still be an approver success) and posts the PR body's `## Merge notes` after the merge. Agents hand this step to the `pr-merger` agent (`.claude/agents/pr-merger.md`) after a review by the `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`, workflow `.claude/skills/review-pr`). Both scripts have
+head at most once (`--rearm`: no new status, the newest must still be an approver success) and posts the PR body's `## Merge notes` after the merge. Agents hand this step to the `pr-merger` agent (`.agents/roles/pr-merger.md`) after a review by the `pr-reviewer` agent (`.agents/roles/pr-reviewer.md`, workflow `.agents/skills/review-pr`). Both scripts have
 tests in `scripts/tests/`.
 
 **In Dev Container:**

@@ -555,7 +555,7 @@ trace id (D-T9).
 
 ## 8. Naming rules
 
-Rules (from `.claude/rules/development.md`): metric names prefixed with the service (`game_`, `controller_`,
+Rules (from `.agents/rules/development.md`): metric names prefixed with the service (`game_`, `controller_`,
 `menu_`, `audio_`, `agent_`, `pairing_`), counters end in `_total`, histograms in `_seconds` / `_bytes` (or a base unit),
 span names in dot notation for new spans, attributes namespaced as in §2.1.
 Every Go `Span*` / `Attr*` constant value must appear in this spec as its exact string (a `ns.*` mention or a
@@ -584,7 +584,7 @@ The agent recognises only the new `game.phase.span` values (`game.phase.gameplay
 agent and coordinator on different sides of the rename parent the agent's in-game spans on the game root (the last
 fallback of UC-040 BR-013): decisions and interventions are unchanged, only the trace is flatter.
 
-**Traceability:** NFR-030, NFR-031 / UC-035 / `.claude/rules/development.md`.
+**Traceability:** NFR-030, NFR-031 / UC-035 / `.agents/rules/development.md`.
 
 ## 9. Pattern games (#1258)
 
