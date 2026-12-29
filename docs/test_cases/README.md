@@ -1,7 +1,7 @@
 # Test Cases (AIUP test-case layer)
 
 End-to-end journeys that chain several use cases, in the format of the AIUP `test-case` skill
-(`aiup-core` plugin; template: Overview, Roles, Preconditions, Flow, Validation, Postconditions).
+([.agents/skills/test-case](../../.agents/skills/test-case/SKILL.md); template: Overview, Roles, Preconditions, Flow, Validation, Postconditions).
 
 **Only manual or hardware journeys keep a document here (#2799).** A journey that an automated
 end-to-end test implements is described by that test: the test file names the journey (`test_tcNNN_*`),

@@ -43,7 +43,7 @@ If the PR number is missing (or the delta range or findings file is), report `BL
    `PATH`: `unset COMPOSE DOCKER; PATH=<repo>/scripts/tests/lib/fail-docker:$PATH FLAG_SERVICE_URL=http://127.0.0.1:9 bash scripts/tests/test-X.sh 2>&1 | tail -n 20`.
    A `REAL-DOCKER-CALLED` line on stderr means the test reached for the real stack: report it.
 6. **Spec review.** Run the review-pr step 7 scripts (`scripts/aiup/spec-review/...`: lint for the UC, then the
-   checklist), not the `/spec-review` plugin skill, on every UC the PR touches, in every depth. Report only
+   checklist), not the whole `/spec-review` skill, on every UC the PR touches, in every depth. Report only
    warnings the PR introduces. Write the findings file with a Bash heredoc (you may have no file-writing tool).
 7. **CI before "ready".** `gh pr checks <N>` once, no watching. Say READY only when the checks the diff needs are
    green. "Service Tests", "Flagsmith Service Tests" and "Integration Tests" run only in the merge queue or with

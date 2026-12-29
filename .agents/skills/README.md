@@ -2,10 +2,12 @@
 
 Project skills that implement the AIUP [stack plugin contract](https://unifiedprocess.ai/stack-guide.html)
 for our stack (Python services on `lib/`, the Go agent, the TS dashboard, docker-compose e2e on mock
-controllers). The spec skills (`requirements`, `entity-model`, `use-case-diagram`, `use-case-spec`) come
-from the `aiup-core` plugin (`ai-unified-process-marketplace`, pinned in `.claude/settings.json`). The
-`spec-review` skill is also vendored under `scripts/aiup/spec-review/` (SKILL.md, references, lint script), so
-agents and reviewers can run it even without the plugin installed: follow `scripts/aiup/spec-review/SKILL.md`.
+controllers). The spec skills (`requirements`, `entity-model`, `use-case-diagram`, `use-case-spec`) and
+`test-case` are unmodified copies from `aiup-core` 3.10.0
+([AI-Unified-Process/marketplace](https://github.com/AI-Unified-Process/marketplace), Apache-2.0, see [NOTICE](NOTICE)),
+pinned in `skills-lock.json`. Do not edit them here. `spec-review` is a symlink to `scripts/aiup/spec-review/`, our
+patched copy that the Spec Gate runs. Update both together, in one PR: the copies with `npx skills add` at the new tag,
+`scripts/aiup/` by hand.
 
 **Run `/spec-review` often:** before a use case's coverage audit, right before any Tested flip PR, and in every
 PR review that touches the specs (`review-pr` step 7). Coverage (`/coverage-check`) only checks that tests trace
@@ -15,7 +17,7 @@ about 120 warnings, including contradictions between use cases (#1678). Part B i
 ## The loop, one use case at a time
 
 ```
-/spec-review UC-040        # aiup-core: is the spec complete and consistent? (fix the spec first)
+/spec-review UC-040        # AIUP: is the spec complete and consistent? (fix the spec first)
 /implement UC-040          # code follows the spec; reports which spec change drove each file
 /pytest-test UC-040        # Python unit tests, tagged @pytest.mark.uc(...)
 /go-test UC-040            # Go agent tests, tagged // UC: ... + "UC-040/A2 ..." subtests

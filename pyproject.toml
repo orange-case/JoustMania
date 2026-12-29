@@ -83,6 +83,8 @@ exclude = [
     "tools",             # Utility scripts (not part of main codebase)
     "tests/integration", # Integration tests (separate package)
     "scripts/aiup",      # Vendored AI Unified Process linter (upstream style, Apache-2.0)
+    ".agents/skills",    # Copied AI Unified Process skills (upstream style, Apache-2.0)
+    ".claude/skills",    # Symlink to .agents/skills
 ]
 
 [tool.ruff.lint.per-file-ignores]

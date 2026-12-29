@@ -1,11 +1,3 @@
-<!--
-Vendored for JoustMania (#1263 pattern) from
-  https://github.com/AI-Unified-Process/marketplace/blob/dc1d908725e01dd7d129bc7133c6ff209437b3c1/aiup-core/skills/spec-review/SKILL.md
-(aiup-core v3.10.0). Derived from the AI Unified Process Marketplace by Simon Martinelli
-(see scripts/aiup/NOTICE). The lint script path in this repo is scripts/aiup/spec-review/scripts/spec_lint.py; the
-Spec Gate runs it with --strict --no-baseline (#2799): JoustMania keeps no baseline, so every ERROR and WARN fails.
--->
-
 ---
 name: spec-review
 description: >
@@ -25,6 +17,14 @@ description: >
   affect", "impact analysis", or wants a CI spec gate. It never
   edits a specification.
 ---
+
+<!--
+Vendored for JoustMania (#1263 pattern) from
+  https://github.com/AI-Unified-Process/marketplace/blob/dc1d908725e01dd7d129bc7133c6ff209437b3c1/aiup-core/skills/spec-review/SKILL.md
+(aiup-core v3.10.0). Derived from the AI Unified Process Marketplace by Simon Martinelli
+(see scripts/aiup/NOTICE). The lint script path in this repo is scripts/aiup/spec-review/scripts/spec_lint.py; the
+Spec Gate runs it with --strict --no-baseline (#2799): JoustMania keeps no baseline, so every ERROR and WARN fails.
+-->
 
 <!--
 Copyright 2025-2026 Simon Martinelli and the AI Unified Process contributors.
