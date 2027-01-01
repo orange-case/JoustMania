@@ -56,7 +56,8 @@ flag service's memory). No CI test covers this; check it by hand.
   `telemetry.moment_shape` = `span_event` (its player span carries the `death_warning` and `player_death`
   span events again). A shape that is still set shows on the root span of that next game.
 
-**Confirm the shape the game ran in.** Open the game's root span (named after the mode, for example
+**Confirm the shape the game ran in.** Once the game has ended (its root span is not in a backend before that),
+open the root span with the game's `game.id` (section 7 step 3; the span is named after the mode, for example
 `Joust Free-for-All`) in any backend and read its attribute `telemetry.moment_shape`. That value is the
 shape the game used. If it differs from the one you chose, the game is not counted (UC-100 A1).
 
@@ -150,7 +151,49 @@ Template, one row per backend and shape. Fill the backend's answer and the groun
 - A `log_event` game in a process without OTLP logging runs as `span_event` and records that
   shape on the root span.
 
-## 7. References
+## 7. What a booth sequence needs (for the booth spec)
+
+For "one game per shape, reset after" (steps 1 to 9 of UC-100, three games). Nothing here is built; the
+booth script, when there is one, has to do this:
+
+1. **Before the first game:** `GET /flags/observability/telemetry.moment_shape` shows no overlay.
+2. **Per shape, before the game starts:** `PUT` the shape (section 2, writer `stage`), wait for the 200 and then
+   one more second. The 200 says the flag service accepted the write, not that the coordinator has the value yet
+   (NFR-050: at most 300 ms at p95 until its resolver signals the change). The coordinator reads the flag once at
+   game start (BR-002), so start the game only after that.
+3. **Game id capture:** take it from the running game, not from a trace: the game's root span is exported only
+   when the game ends, and shadow games have root spans of the same name. Once the game has started, ask for the
+   real game:
+
+   ```bash
+   curl -sS -X POST http://localhost/joustmania.game_coordinator.GameCoordinatorService/GetGameState \
+     -H 'Content-Type: application/json' -d '{}'
+   ```
+
+   With no `game_id` in the request it answers for the real (menu-started) game only, never a shadow game. Take
+   `gameInfo.gameId` (`game_<12 hex>`) only while `gameInfo.state` is `RUNNING`: after a game ended normally the
+   call still answers that game, as `ENDED`, until the next start, and with no game `gameInfo` is empty. A script
+   with a Connect or gRPC client can instead subscribe to `StreamGameEvents` with an empty request before the
+   start: the real game's `game_start` event carries the id (`data.game_id`). The ground truth and every
+   backend query use that id.
+4. **After the game ends normally:** open the root span with that `game.id` (`game.kind` = `real`). Check
+   `telemetry.moment_shape` (section 2): a game whose root span shows another shape is not counted (A1), and the
+   sequence must repeat that shape. Read the `challenge.ground_truth` events there (a force-ended game has none,
+   A5).
+5. **After the third game, always, also after a failed or aborted round:** `DELETE
+   /flags/observability/telemetry.moment_shape` (clears the stack overlay for this one flag), then confirm the
+   next game's root span shows `span_event`. Prefer this to `DELETE /flags/observability?writer=stage`, which
+   clears every in-memory overlay the `stage` writer set in the set, other stage flags included.
+6. The reset is the booth's duty, not the game's: a forgotten overlay survives coordinator restarts and changes
+   every later game, shadow games included (BR-007).
+
+Not verified live: this document was checked against the code, the specs and the unit and contract tests only.
+No game was run per shape against the local backends (no container access in the session that wrote this
+section), so the 2 s and 6 s arrival times of section 3 and the Jaeger and log-store steps are unconfirmed
+on a running stack. The `curl` calls of sections 2 and 7 were not run against a running stack either.
+Do that in the dry run.
+
+## 8. References
 
 - [UC-100](../use_cases/UC-100.md) Find a Game Moment in Every Shape
 - FR-216 to FR-219 and NFR-060 in [requirements.md](../requirements.md)

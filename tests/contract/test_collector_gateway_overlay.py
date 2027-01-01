@@ -186,6 +186,7 @@ def test_overlay_needs_no_component_missing_from_the_collector_image(overlay):
 
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
+@pytest.mark.uc("UC-100", cond=["Pre-1"])
 @pytest.mark.parametrize("pipeline", sorted(GATEWAY_PIPELINES))
 def test_only_otlp_received_telemetry_goes_to_the_gateway(merged, pipeline):
     """A7 step 2: a gateway pipeline reads the `otlp` receiver only (what the services push):
@@ -604,6 +605,7 @@ def test_compose_overlay_changes_the_collector_only(compose_overlay):
     }
 
 
+@pytest.mark.uc("UC-100", cond=["Pre-1"])
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_compose_overlay_loads_the_base_config_first_then_the_overlay(compose_overlay):
     """The overlay's command (compose replaces the list) is the base command plus the second
