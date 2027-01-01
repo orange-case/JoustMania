@@ -56,7 +56,8 @@ flag service's memory). No CI test covers this; check it by hand.
   `telemetry.moment_shape` = `span_event` (its player span carries the `death_warning` and `player_death`
   span events again). A shape that is still set shows on the root span of that next game.
 
-**Confirm the shape the game ran in.** Open the game's root span (named after the mode, for example
+**Confirm the shape the game ran in.** Once the game has ended (its root span is not in a backend before that),
+open the root span with the game's `game.id` (section 7 step 3; the span is named after the mode, for example
 `Joust Free-for-All`) in any backend and read its attribute `telemetry.moment_shape`. That value is the
 shape the game used. If it differs from the one you chose, the game is not counted (UC-100 A1).
 
@@ -156,14 +157,29 @@ For "one game per shape, reset after" (steps 1 to 9 of UC-100, three games). Not
 booth script, when there is one, has to do this:
 
 1. **Before the first game:** `GET /flags/observability/telemetry.moment_shape` shows no overlay.
-2. **Per shape, before the game starts:** `PUT` the shape (section 2, writer `stage`) and wait for the 200. The
-   coordinator reads the flag once at game start (BR-002), so the PUT must land before the game is started, and
-   the game must not be started while the observability provider is still syncing (admission waits up to 5 s).
-3. **Game id capture:** no flag or script call returns it. Read `game.id` (`game_<12 hex>`) from the new game's
-   root span, together with `telemetry.moment_shape` (the check of section 2): the newest root span of the mode
-   in Jaeger, or the game's `GetGameState` / `ListGames`. The ground truth and every backend query use that id.
-   A game whose root span shows another shape is not counted (A1): the sequence must repeat that shape.
-4. **After the game ends normally:** read the `challenge.ground_truth` events (a force-ended game has none, A5).
+2. **Per shape, before the game starts:** `PUT` the shape (section 2, writer `stage`), wait for the 200 and then
+   one more second. The 200 says the flag service accepted the write, not that the coordinator has the value yet
+   (NFR-050: at most 300 ms at p95 until its resolver signals the change). The coordinator reads the flag once at
+   game start (BR-002), so start the game only after that.
+3. **Game id capture:** take it from the running game, not from a trace: the game's root span is exported only
+   when the game ends, and shadow games have root spans of the same name. Once the game has started, ask for the
+   real game:
+
+   ```bash
+   curl -sS -X POST http://localhost/joustmania.game_coordinator.GameCoordinatorService/GetGameState \
+     -H 'Content-Type: application/json' -d '{}'
+   ```
+
+   With no `game_id` in the request it answers for the real (menu-started) game only, never a shadow game. Take
+   `gameInfo.gameId` (`game_<12 hex>`) only while `gameInfo.state` is `RUNNING`: after a game ended normally the
+   call still answers that game, as `ENDED`, until the next start, and with no game `gameInfo` is empty. A script
+   with a Connect or gRPC client can instead subscribe to `StreamGameEvents` with an empty request before the
+   start: the real game's `game_start` event carries the id (`data.game_id`). The ground truth and every
+   backend query use that id.
+4. **After the game ends normally:** open the root span with that `game.id` (`game.kind` = `real`). Check
+   `telemetry.moment_shape` (section 2): a game whose root span shows another shape is not counted (A1), and the
+   sequence must repeat that shape. Read the `challenge.ground_truth` events there (a force-ended game has none,
+   A5).
 5. **After the third game, always, also after a failed or aborted round:** `DELETE
    /flags/observability/telemetry.moment_shape` (clears the stack overlay for this one flag), then confirm the
    next game's root span shows `span_event`. Prefer this to `DELETE /flags/observability?writer=stage`, which
@@ -174,7 +190,8 @@ booth script, when there is one, has to do this:
 Not verified live: this document was checked against the code, the specs and the unit and contract tests only.
 No game was run per shape against the local backends (no container access in the session that wrote this
 section), so the 2 s and 6 s arrival times of section 3 and the Jaeger and log-store steps are unconfirmed
-on a running stack. Do that in the dry run.
+on a running stack. The `curl` calls of sections 2 and 7 were not run against a running stack either.
+Do that in the dry run.
 
 ## 8. References
 
