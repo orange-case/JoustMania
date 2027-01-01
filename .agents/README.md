@@ -24,6 +24,7 @@ never there.
 | waited-for call | the caller waits until the run has ended | foreground call, never `run_in_background` | a call that returns the result, not a notification |
 | `<scratchpad>` | a folder for notes and logs outside every worktree | the session scratchpad | any temporary folder; give helpers its absolute path |
 | `/name UC-040` | use the skill `name` for that id | the slash command | read `skills/<name>/SKILL.md` and follow it |
+| `$ARGUMENTS` | what was named after the skill (ids, a path, a mode); only the copied AIUP skills still use it | filled in by the slash command | put in the ids or the text you were given |
 
 **No helper agents, or yours cannot start their own?** The orchestrator starts the helper instead, or you follow its
 role file yourself. For gates that means calling `scripts/ci/gate-run.sh` as `roles/gate-runner.md` describes: the

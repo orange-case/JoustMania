@@ -3,9 +3,9 @@
 **For the agent:** read before writing code. This file is the AI Unified Process (aiup-core 3.x) record of the
 technical layers: which skill builds and tests each layer. JoustMania has no AIUP layer plugin (none fits Python gRPC,
 a Go agent, a TypeScript dashboard, Rust HID and docker compose); every skill below is a **repo skill** in
-[.agents/skills/](../../.agents/skills/README.md), not a plugin skill (#2079, option 1). The core construction commands
-(`/use-case-implement`, `/use-case-test`, `/test-case-implement`) read the Skill / Test skill columns; our skills stay
-the per-layer workhorses.
+[.agents/skills/](../../.agents/skills/README.md), not a plugin skill (#2079, option 1). The core construction commands of AIUP (`/use-case-implement`,
+`/use-case-test`, `/test-case-implement`) are not installed here; the skills in the Skill / Test skill columns do
+their work, layer by layer.
 
 **Last updated:** 2026-10-28
 
