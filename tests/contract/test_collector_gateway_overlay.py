@@ -186,6 +186,7 @@ def test_overlay_needs_no_component_missing_from_the_collector_image(overlay):
 
 
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
+@pytest.mark.uc("UC-100", cond=["Pre-1"])
 @pytest.mark.parametrize("pipeline", sorted(GATEWAY_PIPELINES))
 def test_only_otlp_received_telemetry_goes_to_the_gateway(merged, pipeline):
     """A7 step 2: a gateway pipeline reads the `otlp` receiver only (what the services push):
@@ -437,16 +438,6 @@ def test_an_unreachable_gateway_cannot_touch_the_in_case_pipelines_or_the_agent(
     )
 
 
-@pytest.mark.uc("UC-100", cond=["Pre-1"])
-def test_with_the_gateway_overlay_traces_and_logs_are_forwarded_to_the_gateway(merged):
-    """UC-100 Pre-1: with the gateway overlay on, spans (span and span-event moments) and logs
-    (log-event moments) each have a pipeline that exports to the gateway exporter."""
-    pipelines = merged["service"]["pipelines"]
-    for name in ("traces/gateway", "logs/gateway"):
-        assert pipelines[name]["exporters"] == [EXPORTER]
-        assert pipelines[name]["receivers"]
-
-
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_endpoint_and_token_come_from_the_environment_only(gateway):
     """C-016: the config names no host and no token, only the two environment variables."""
@@ -614,6 +605,7 @@ def test_compose_overlay_changes_the_collector_only(compose_overlay):
     }
 
 
+@pytest.mark.uc("UC-100", cond=["Pre-1"])
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_compose_overlay_loads_the_base_config_first_then_the_overlay(compose_overlay):
     """The overlay's command (compose replaces the list) is the base command plus the second
