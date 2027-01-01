@@ -72,20 +72,17 @@ flag may only tighten it ([C-034](requirements.md)). Reviewers flag a new env-on
 | Use cases | [use_cases.puml](use_cases.puml), [use_cases/UC-xxx.md](use_cases/) | `use-case-diagram`, `use-case-spec` | Actor goals, main success scenario, alternative flows, business rules |
 | Technical specs | [specs/services.md](specs/services.md), [specs/flags.md](specs/flags.md), [specs/telemetry.md](specs/telemetry.md), [specs/decide-contract.md](specs/decide-contract.md) | (repo convention) | Ports, RPCs, flag catalog, span / metric / attribute names, the decision contract |
 
-The AIUP skills come from the stack-agnostic `aiup-core` plugin, enabled for everyone
-at project scope in `.claude/settings.json` (#1259, #1263; marketplace
-[`AI-Unified-Process/marketplace`](https://github.com/AI-Unified-Process/marketplace),
-the successor of the archived `martinellich/aiup-marketplace`; auto-update off, so a
-plugin update is a reviewed PR). The skills we use: `requirements`, `entity-model`,
+The AIUP skills come from the stack-agnostic `aiup-core` package of
+[`AI-Unified-Process/marketplace`](https://github.com/AI-Unified-Process/marketplace).
+They are copied into [.agents/skills/](../.agents/skills/README.md), so every coding agent
+has them after a clone, and pinned in `skills-lock.json`, so an update is a reviewed PR.
+`spec-review` is a link to our patched copy in `scripts/aiup/spec-review/`. The skills we use: `requirements`, `entity-model`,
 `use-case-diagram`, `use-case-spec`, `spec-review` (cross-file lint, trace matrix,
-HTML report) and `test-case` (end-to-end test case documents). The plugin also ships
-`business-process` (BPMN) and `reverse-engineer`, which JoustMania does not use. The
+HTML report) and `test-case` (end-to-end test case documents). The package has
+more skills, which JoustMania does not use. The
 stack-specific plugins of that marketplace (Vaadin/jOOQ, Angular/JPA, ...) are not
-enabled. The plugin also brings the Context7 MCP server (`plugin:aiup-core:context7`),
-which stays enabled by maintainer decision; disable it per user if you do not want it.
-To opt out of the whole plugin for yourself, set
-`"enabledPlugins": {"aiup-core@ai-unified-process-marketplace": false}` in your
-git-ignored `.claude/settings.local.json`. Use the skills when you write or extend the corresponding
+used. The Context7 MCP server, which stays enabled by maintainer decision, is in
+`.mcp.json`; decline it per user if you do not want it. Use the skills when you write or extend the corresponding
 artefact so the format stays uniform; the technical specs are a JoustMania
 convention on top of AIUP, because flags, telemetry names and the decide contract
 are where docs drifted from code in the past.
@@ -107,7 +104,7 @@ are where docs drifted from code in the past.
 3. **Implement and test.** New tests carry a traceability tag for the spec unit they
    cover: `@pytest.mark.uc("UC-040", flow="A2", br=["BR-001"])` in pytest, a
    `// UC: UC-040 A2` line above `func Test…` plus `UC-040/A2 …` subtest names in Go,
-   the same `// UC:` line above `#[test] fn …` in Rust, `describe('UC-040: …')` in the dashboard (see [.claude/skills/README.md](../.claude/skills/README.md)).
+   the same `// UC:` line above `#[test] fn …` in Rust, `describe('UC-040: …')` in the dashboard (see [.agents/skills/README.md](../.agents/skills/README.md)).
    A docstring or comment alone does not count. Existing tests are retagged per area
    (backlog); a UC returns to `Tested` when `/coverage-check` shows full tagged coverage.
 4. **Close the loop.** When the code ships, move the status forward
@@ -436,7 +433,7 @@ script reports `QUEUED` (exit 6) without touching issues, and with `--wait-queue
 `merge_group` run and ends in the normal `MERGED` path or `EJECTED` (exit 7). `--arm` (#1809, the default agent
 flow) instead posts the `Reviewed head` status on the full reviewed SHA, enables auto-merge and exits 8 (`ARMED`)
 without waiting; `scripts/ci/merge-sweep.sh` then dequeues UNMERGEABLE queue entries, re-arms an ejected reviewed
-head at most once (`--rearm`: no new status, the newest must still be an approver success) and posts the PR body's `## Merge notes` after the merge. Agents hand this step to the `pr-merger` agent (`.claude/agents/pr-merger.md`) after a review by the `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`, workflow `.claude/skills/review-pr`). Both scripts have
+head at most once (`--rearm`: no new status, the newest must still be an approver success) and posts the PR body's `## Merge notes` after the merge. Agents hand this step to the `pr-merger` agent (`.agents/roles/pr-merger.md`) after a review by the `pr-reviewer` agent (`.agents/roles/pr-reviewer.md`, workflow `.agents/skills/review-pr`). Both scripts have
 tests in `scripts/tests/`.
 
 **In Dev Container:**

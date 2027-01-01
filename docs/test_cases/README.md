@@ -1,12 +1,12 @@
 # Test Cases (AIUP test-case layer)
 
 End-to-end journeys that chain several use cases, in the format of the AIUP `test-case` skill
-(`aiup-core` plugin; template: Overview, Roles, Preconditions, Flow, Validation, Postconditions).
+([.agents/skills/test-case](../../.agents/skills/test-case/SKILL.md); template: Overview, Roles, Preconditions, Flow, Validation, Postconditions).
 
 **Only manual or hardware journeys keep a document here (#2799).** A journey that an automated
 end-to-end test implements is described by that test: the test file names the journey (`test_tcNNN_*`),
 carries `@pytest.mark.uc("UC-xxx", flow=..., tc="TC-NNN")` per use-case flow it exercises and a
-`# Step <n>: <name>` comment per step (see [.claude/skills/README.md](../../.claude/skills/README.md)).
+`# Step <n>: <name>` comment per step (see [.agents/skills/README.md](../../.agents/skills/README.md)).
 The `TC-NNN` id stays the journey's name in the `tc=` tags; its retired document is in git history.
 A test case never makes a requirement Verified on its own: that status is derived from the use cases
 (`Tested`), see CONTRIBUTING, "CI spec gate".

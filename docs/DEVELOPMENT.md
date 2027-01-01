@@ -3,7 +3,7 @@
 How to build, run, test and debug the stack. This is a guide: ports, RPCs, flags and
 compose variants are owned by the specs, and this page links to them instead of repeating them.
 Process and CI rules are in [CONTRIBUTING.md](CONTRIBUTING.md); the service layout and per-service
-gotchas are in [`.claude/rules/development.md`](../.claude/rules/development.md).
+gotchas are in [`.agents/rules/development.md`](../.agents/rules/development.md).
 
 ## Contents
 
@@ -312,7 +312,7 @@ Tag tests per the traceability rules in [CONTRIBUTING.md](CONTRIBUTING.md#spec-d
 service-tier details are in `tests/service/README.md`.
 
 Test conventions that bite (OTEL off in `conftest.py`, metric patching, shared state in parallel tests) are in
-[`.claude/rules/development.md`](../.claude/rules/development.md#testing). If `.venv-test` is root-owned after
+[`.agents/rules/development.md`](../.agents/rules/development.md#testing). If `.venv-test` is root-owned after
 a Docker run, `make` removes it for you; otherwise `sudo rm -rf .venv-test`.
 
 ### Calling a service by hand
@@ -377,7 +377,7 @@ docker-compose*.yml
 ```
 
 A Python service is `server.py` (entry), `servicer.py` (gRPC), `metrics.py`, `tests/`, `pyproject.toml`
-([layout](../.claude/rules/development.md#service-layout)). Language, ports and source of each service:
+([layout](../.agents/rules/development.md#service-layout)). Language, ports and source of each service:
 [services.md section 2](specs/services.md#2-service-catalog). Shared libraries, proto files and the mode to
 config-message table: [services.md](specs/services.md#mode-to-config-message-privileges-libraries-and-proto-files).
 
@@ -395,14 +395,14 @@ changed RPC needs its description in `docs/specs/notes/grpc-rpcs.yaml` and `make
 
 Import conventions: `from lib.types import Games`, `from lib.otel_metrics import Counter` (never
 `prometheus_client` directly), `from proto import game_coordinator_pb2`. Metric and span naming:
-[`.claude/rules/development.md`](../.claude/rules/development.md#metrics-and-spans).
+[`.agents/rules/development.md`](../.agents/rules/development.md#metrics-and-spans).
 
 ## Adding features
 
 All feature work starts spec-first ([CONTRIBUTING.md](CONTRIBUTING.md#spec-driven-development-aiup)); the
 checklists below are the code side.
 
-- **Game mode**: steps in [`.claude/rules/development.md`](../.claude/rules/development.md#adding-a-game-mode)
+- **Game mode**: steps in [`.agents/rules/development.md`](../.agents/rules/development.md#adding-a-game-mode)
   and `services/game_coordinator/games/README.md`.
 - **RPC on an existing service**: edit the `.proto`, `make protos` (and `make protos-all` for Go clients),
   implement it in the servicer, add the forwarder in connect-proxy if browsers call it, add the RPC note,
@@ -410,7 +410,7 @@ checklists below are the code side.
 - **Flag**: register it in the right set under `services/flagd/` and in [flags.md](specs/flags.md); read it at
   use time, and fail closed for safety gates.
 - **New service**:
-  1. `services/<name>/` with the [standard layout](../.claude/rules/development.md#service-layout), a
+  1. `services/<name>/` with the [standard layout](../.agents/rules/development.md#service-layout), a
      multi-stage Dockerfile on `python:3.14-slim` (copy `services/game_coordinator/Dockerfile`; it has no
      compiler, only audio installs a toolchain), non-root user, pinned base.
   2. Proto in `proto/`, `make protos`, a servicer and `server.py` that reads its port with

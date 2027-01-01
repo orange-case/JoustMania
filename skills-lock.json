@@ -1,0 +1,50 @@
+{
+  "skills": {
+    "entity-model": {
+      "commit": "dc1d908725e01dd7d129bc7133c6ff209437b3c1",
+      "computedHash": "64d8105176e5e7fcc2a5d84ce64bc7ee07581bab84473f3c47ec65189089ea6e",
+      "installMode": "copy",
+      "ref": "aiup-core-v3.10.0",
+      "skillPath": "aiup-core/skills/entity-model/SKILL.md",
+      "source": "AI-Unified-Process/marketplace",
+      "sourceType": "github"
+    },
+    "requirements": {
+      "commit": "dc1d908725e01dd7d129bc7133c6ff209437b3c1",
+      "computedHash": "e16db9d330df4f13e6561a4e6d3f917ba3d36b465c70b3ff30bdf4cd2ba28e9f",
+      "installMode": "copy",
+      "ref": "aiup-core-v3.10.0",
+      "skillPath": "aiup-core/skills/requirements/SKILL.md",
+      "source": "AI-Unified-Process/marketplace",
+      "sourceType": "github"
+    },
+    "test-case": {
+      "commit": "dc1d908725e01dd7d129bc7133c6ff209437b3c1",
+      "computedHash": "0a3c807ec26ded661434265c6a87c823569084445d7c58c09f5d78ed3cd24eec",
+      "installMode": "copy",
+      "ref": "aiup-core-v3.10.0",
+      "skillPath": "aiup-core/skills/test-case/SKILL.md",
+      "source": "AI-Unified-Process/marketplace",
+      "sourceType": "github"
+    },
+    "use-case-diagram": {
+      "commit": "dc1d908725e01dd7d129bc7133c6ff209437b3c1",
+      "computedHash": "69bc05efa956de284c18bd90c3c456615f420fb4b165ea85102e7fc10f60bca5",
+      "installMode": "copy",
+      "ref": "aiup-core-v3.10.0",
+      "skillPath": "aiup-core/skills/use-case-diagram/SKILL.md",
+      "source": "AI-Unified-Process/marketplace",
+      "sourceType": "github"
+    },
+    "use-case-spec": {
+      "commit": "dc1d908725e01dd7d129bc7133c6ff209437b3c1",
+      "computedHash": "84dc4f77501db29fec2890d9b296990db25725550ed04834fcbc29267868fa45",
+      "installMode": "copy",
+      "ref": "aiup-core-v3.10.0",
+      "skillPath": "aiup-core/skills/use-case-spec/SKILL.md",
+      "source": "AI-Unified-Process/marketplace",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

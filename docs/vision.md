@@ -58,7 +58,7 @@ no human in the loop. The authoritative statement of that goal, its loop
 
 **Why NORTHSTAR.md stays a separate file instead of becoming a section here.**
 It is a short, deliberately opinionated document that agent work is required to
-read first (it is linked from `CLAUDE.md`), the talk runbook links to it (PR #1256), and it changes at a different
+read first (it is linked from `AGENTS.md`), the talk runbook links to it (PR #1256), and it changes at a different
 rhythm from the product vision: the northstar moves when the maintainer re-scopes
 the agent; this vision moves when the product changes. Folding it in would break
 those links and mix two change rhythms. This document therefore *summarises and
