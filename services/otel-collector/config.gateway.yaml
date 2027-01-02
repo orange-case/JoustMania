@@ -39,13 +39,14 @@ processors:
 extensions:
   # The gateway queue on disk (#2578, NFR-029, NFR-064): one bbolt file per
   # signal in the named volume otel-collector-queue (docker-compose.gateway.yml),
-  # so an uplink outage and a collector restart keep the backlog. max_size caps
-  # each file (a write past it fails like a full queue); compaction gives the
+  # so an uplink outage and a collector restart keep the backlog. max_size
+  # (288 MiB, 1.5 x queue_size; 864 MiB for the three files) caps each file (a
+  # write past it fails like a full queue); compaction gives the
   # space of a drained backlog back.
   file_storage/gateway:
     directory: /var/lib/otelcol/queue
     create_directory: true
-    max_size: 100663296
+    max_size: 301989888
     compaction:
       on_start: true
       on_rebound: true
@@ -62,8 +63,10 @@ exporters:
   #   10 per signal) are in memory; the rest waits on disk and replays in order
   #   once the gateway answers. max_interval 10s: the first replay leaves within
   #   about 15 s of the link coming back.
-  # - A full queue (64 MiB of serialized data per signal, or a 96 MiB file)
+  # - A full queue (192 MiB of serialized data per signal, or a 288 MiB file)
   #   drops the NEW batch at once (block_on_overflow is off); the queued ones stay.
+  #   Sized by the metrics (NFR-064): 303 KiB/s measured x 345 s (330 s cut + 15 s
+  #   until the replay starts) = 102 MiB, with 1.9 times that as the cap.
   # - Wrong token (HTTP 401 / 403) or any other status: not retried, dropped.
   #
   # The in-case backends still have everything the gateway copy lost.
@@ -82,7 +85,7 @@ exporters:
     sending_queue:
       enabled: true
       sizer: bytes
-      queue_size: 67108864
+      queue_size: 201326592
       storage: file_storage/gateway
 
 service:
