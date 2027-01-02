@@ -66,6 +66,10 @@ SILENT_DISCONNECT_MAX_S = 10.0
 # is repeated (UC-002 BR-008, #2466).
 LED_RESEND_DELAY_S = 0.5
 
+# A disconnected controller exports `controller_connected` 0 for this long, so every
+# reader sees it; then the series is removed (UC-002 A1).
+GONE_CONTROLLER_KEEP_S = 60.0
+
 
 def resolve_silent_disconnect_seconds(value: object) -> float:
     """The silent-link threshold from a flag value: a non-number or non-finite value gives 3 s, clamped to 1-10 s."""
@@ -262,6 +266,8 @@ class DiscoveryLoop:
         self._led_resend_delay = LED_RESEND_DELAY_S
         # Pending delayed LED resends (UC-002 BR-008), cancelled on disconnect and stop.
         self._led_resend_handles: dict[str, asyncio.TimerHandle] = {}
+        # Monotonic disconnect time of controllers whose `controller_connected` 0 is still exported.
+        self._gone_since: dict[str, float] = {}
 
     def start(self) -> None:
         """Start the discovery task.
@@ -436,6 +442,14 @@ class DiscoveryLoop:
         """Check for new / lost controllers (1 Hz)."""
         # Discovery involves gRPC calls + USB enumeration in a worker thread.
         await self._check_for_new_controllers()
+        self._remove_expired_connected_series()
+
+    def _remove_expired_connected_series(self) -> None:
+        """Stop exporting `controller_connected` 0 for controllers gone longer than the keep time (UC-002 A1)."""
+        now = time.monotonic()
+        for serial in [s for s, since in self._gone_since.items() if now - since >= GONE_CONTROLLER_KEEP_S]:
+            del self._gone_since[serial]
+            metrics.controller_connected.remove(serial)
 
     async def _led_step(self) -> None:
         """Flush LED colour / rumble changes and keep-alives (20 Hz)."""
@@ -558,6 +572,7 @@ class DiscoveryLoop:
         _remove_quality_series(serial)
         # #1295: an untracked controller no longer exports its name.
         metrics.remove_controller_info(serial, name)
+        metrics.remove_controller_gauges(serial)
         # Publish disconnect event to button event stream subscribers —
         # but never announce reserved controllers to the menu (#777).
         # UC-002 BR-002: a reserved mock controller's disconnect is not published.
@@ -572,6 +587,7 @@ class DiscoveryLoop:
         self._gameplay_disconnects.append(serial)
         metrics.controller_disconnect_total.labels(serial=serial).inc()
         metrics.controller_connected.labels(serial=serial).set(0)
+        self._gone_since[serial] = time.monotonic()
 
     def _find_silent_links(self) -> set[str]:
         """Tracked controllers with no fresh frame for the silent-link limit (UC-002 BR-007, #2466).
@@ -1152,6 +1168,7 @@ class DiscoveryLoop:
             }
 
             # Update metrics (Phase 38)
+            self._gone_since.pop(serial, None)
             metrics.controller_connected.labels(serial=serial).set(1)
             metrics.controller_battery_level.labels(serial=serial).set(battery)
             metrics.controller_battery_pct.labels(serial=serial).set(metrics.battery_to_pct(battery))
