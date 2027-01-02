@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.1](https://github.com/orange-case/JoustMania/compare/joustmania-v0.28.0...joustmania-v0.28.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **booth:** span-rounds ends its game and cleans up; record the stage Pi runs ([#2574](https://github.com/orange-case/JoustMania/issues/2574)) ([#2992](https://github.com/orange-case/JoustMania/issues/2992)) ([21a6f2b](https://github.com/orange-case/JoustMania/commit/21a6f2ba35dc7856d8a4362053c4da8658e93565))
+* **otel-collector:** size the gateway queue for the metrics of a 5 min cut ([#2578](https://github.com/orange-case/JoustMania/issues/2578)) ([#2991](https://github.com/orange-case/JoustMania/issues/2991)) ([5b10589](https://github.com/orange-case/JoustMania/commit/5b10589e0673e869dcea64f6850806d3932690ab))
+
 ## [0.28.0](https://github.com/orange-case/JoustMania/compare/joustmania-v0.27.0...joustmania-v0.28.0) (2027-01-02)
 
 
