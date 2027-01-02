@@ -134,10 +134,11 @@ stderr. Keep both in `.env.local`, not in a `systemctl edit` drop-in: a drop-in 
 not a compose call from your shell.
 
 An unreachable gateway or a wrong token never slows the game or the in-case backends (NFR-029): the
-collector retries a batch for at most 5 minutes, queues at most 16 MiB per signal and then drops the
-gateway copy. Check with `docker compose logs otel-collector | grep gateway`: `Exporting failed. Will retry`
-means the gateway is unreachable, `Exporting failed. Dropping data.` with status 401 or 403 means the token
-is wrong. No such line: the export works.
+collector retries a batch for at most 30 minutes, queues at most 192 MiB per signal on disk (up to 864 MiB
+of files in the volume `otel-collector-queue`) and then drops the gateway copy. Check with
+`docker compose logs otel-collector | grep gateway`: `Exporting failed. Will retry` means the gateway is
+unreachable, `Exporting failed. Dropping data.` with status 401 or 403 means the token is wrong. No such
+line: the export works.
 
 ### Upgrade, rollback and the one-time migration (UC-060 A2, A3)
 

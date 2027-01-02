@@ -40,6 +40,13 @@ RESTATED = ("service", "extensions")
 HOST_VAR = "ORANGECASE_GATEWAY_HOST"
 TOKEN_VAR = "ORANGECASE_GATEWAY_TOKEN"
 MIB = 1024 * 1024
+# NFR-064: the fastest growing queue (metrics), measured on the stage Pi with 8 mock players;
+# the proxy's deadline for the default cut (300 s + 30 s, UC-106 BR-009); the longest wait of
+# the retry backoff before the replay starts (10 s + 50 % jitter).
+METRICS_BYTES_PER_S = 9100 * 1024 / 30
+LONGEST_CUT_S = 330
+REPLAY_START_S = 15
+QUEUE_HEADROOM = 1.5
 
 
 def _merge(base: dict, overlay: dict) -> dict:
@@ -502,7 +509,7 @@ def test_gateway_retry_outlasts_a_five_minute_outage_but_is_bounded(gateway):
 @pytest.mark.nfr("NFR-029", "NFR-064")
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_gateway_queue_is_persistent_bounded_in_bytes_and_never_blocks(gateway):
-    """NFR-029: each signal's queue is on disk (a restart keeps it), holds at most 64 MiB of
+    """NFR-029: each signal's queue is on disk (a restart keeps it), holds at most 192 MiB of
     serialized data, measured in bytes, and drops a new batch when full."""
     queue = gateway["sending_queue"]
     assert queue["enabled"] is True, (
@@ -512,28 +519,44 @@ def test_gateway_queue_is_persistent_bounded_in_bytes_and_never_blocks(gateway):
         "an in-memory queue loses the backlog on restart"
     )
     assert queue["sizer"] == "bytes", "a queue counted in batches has no size bound"
-    assert queue["queue_size"] == 64 * MIB
+    assert queue["queue_size"] == 192 * MIB
     assert not queue.get("block_on_overflow"), "a full queue must drop, not block"
     assert not queue.get("wait_for_result"), (
         "the pipeline must not wait for the gateway"
     )
 
 
+@pytest.mark.nfr("NFR-064")
+@pytest.mark.uc("UC-106", br=["BR-009"])
+@pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
+def test_gateway_queue_holds_the_metrics_of_the_longest_default_cut(gateway):
+    """NFR-064: the queue holds what the metrics signal writes at the measured rate from the
+    cut until the replay starts, with at least half as much again in reserve."""
+    backlog = METRICS_BYTES_PER_S * (LONGEST_CUT_S + REPLAY_START_S)
+    queue_size = gateway["sending_queue"]["queue_size"]
+    assert queue_size >= QUEUE_HEADROOM * backlog, (
+        f"{queue_size / MIB:.0f} MiB for a metrics backlog of {backlog / MIB:.0f} MiB"
+    )
+
+
 @pytest.mark.nfr("NFR-029", "NFR-064")
 @pytest.mark.uc("UC-035", flow="A7", br=["BR-015"])
 def test_queue_storage_is_capped_on_disk_and_compacted(overlay, gateway):
-    """NFR-029: one bbolt file per signal in the queue volume, each capped at 96 MiB (288 MiB for
-    the three signals), above the queue so the queue's own bound drops first; compacted at start
+    """NFR-029: one bbolt file per signal in the queue volume, each capped at 288 MiB (864 MiB
+    for the three signals), above the queue so the queue's own bound drops first; compacted at start
     and after a drained backlog."""
     storage = overlay["extensions"][STORAGE]
     assert storage["directory"] == QUEUE_DIR
     assert storage["create_directory"] is True
     max_size = storage["max_size"]
-    assert gateway["sending_queue"]["queue_size"] < max_size == 96 * MIB
-    assert len(GATEWAY_PIPELINES) * max_size <= 300 * MIB
+    assert gateway["sending_queue"]["queue_size"] < max_size == 288 * MIB
+    assert len(GATEWAY_PIPELINES) * max_size <= 864 * MIB
     compaction = storage["compaction"]
     assert compaction["on_start"] is True
     assert compaction["on_rebound"] is True
+    assert compaction["cleanup_on_start"] is True, (
+        "a kill during a compaction would leave its copy in the volume"
+    )
     assert compaction["directory"] == QUEUE_DIR
     needed = compaction["rebound_needed_threshold_mib"]
     # filestorage refuses rebound thresholds above max_size.
