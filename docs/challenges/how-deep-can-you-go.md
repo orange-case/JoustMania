@@ -18,9 +18,13 @@ largest round whose trace it still shows whole. Results are shown side by side, 
   `scripts/span-rounds.sh` plays the rounds on mock controllers and prints per round the coordinator's and
   `stowaway`'s delivered counts, the dropped game-loop frames and the spans the collector refused or lost on
   the way out. A round is reached only when the padding alone is at least the target (the game's own spans do
-  not count towards it), nothing was dropped, refused or lost, and every query was answered. Run it
-  with `--endpoint URL` to send the padding from the machine running it to a local OTLP gRPC sink instead of
-  the stack's collector. A run on another machine is a laptop measurement, not the Pi's ceiling.
+  not count towards it), nothing was dropped, refused or lost, and every query was answered. It
+  needs release 0.28.0 or later. With `--endpoint URL` the padding comes from a one-off `stowaway` container
+  on the machine the stack runs on and goes straight to that OTLP gRPC endpoint, on this machine or another
+  one, instead of through the stack's collector. The script prints whether the gateway export is on: with it
+  on, the stack's collector also sends the padding it gets to the gateway. However it ends, the script ends
+  its own game, removes its mock controllers and clears the flags it wrote. A run on another machine is a
+  laptop measurement, not the Pi's ceiling.
 - **The agent is protected.** The collector drops the per-sample spans from the agent's copy of the traces
   (`filter/agent_per_sample`) and the padding is synthetic, so the agent never gets either (UC-103 BR-005).
 
