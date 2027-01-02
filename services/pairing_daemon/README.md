@@ -67,7 +67,7 @@ pairing_bluetooth_adapter_connections
 
 # Compare HCI vs application layer connection status
 # (useful for debugging connection issues)
-pairing_bluetooth_device_connected == 1 and controller_connected == 0
+pairing_bluetooth_device_connected == 1 unless on(serial) controller_connected == 1
 ```
 
 ## Files

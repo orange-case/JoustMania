@@ -168,7 +168,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Controllers at battery level 0 or 1 of 5 (controller_battery_level < 2), the controller manager's low-battery level; the one threshold every dashboard uses (telemetry.md \u00a76.1). Only connected controllers count (controller_connected == 1): the battery series of a controller that left is never removed.",
+      "description": "Controllers at battery level 0 or 1 of 5 (controller_battery_level < 2), the controller manager's low-battery level; the one threshold every dashboard uses (telemetry.md \u00a76.1). Only connected controllers count (controller_connected == 1): a query still finds the last battery value of a controller that just left.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1382,7 +1382,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "scalar(controller_polling_target_hz) - (sum by (serial) (rate(controller_poll_drops_total[$__rate_interval])) or sum by (serial) (controller_info * 0))",
+          "expr": "(scalar(controller_polling_target_hz) - (sum by (serial) (rate(controller_poll_drops_total[$__rate_interval])) or sum by (serial) (controller_info * 0))) and on(serial) controller_connected == 1",
           "format": "table",
           "instant": true,
           "legendFormat": "__auto",

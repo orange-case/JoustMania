@@ -10,8 +10,12 @@ import time
 from unittest.mock import create_autospec, patch
 
 import pytest
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
+from lib import otel_metrics
 from lib.otel_metrics import Gauge
+from services.controller_manager import discovery_loop, metrics
 from services.controller_manager.backend import ControllerBackend
 from services.controller_manager.button_detector import ButtonDetector
 from services.controller_manager.discovery import PeriodicRescanTimer
@@ -141,3 +145,88 @@ async def test_reconnect_starts_with_a_clean_record():
     await loop._update_controller_states()
     gap = loop._compute_health_window(1.0)["per_serial"]["serial_A"]["max_gap_ms"]
     assert gap == 0.0
+
+
+@pytest.fixture
+def exported_gauges(monkeypatch):
+    """Export the real per-serial gauges to memory; call it for {(metric, serial): value} of one export."""
+    gauges = [g for g in vars(metrics).values() if isinstance(g, Gauge) and "serial" in g.labelnames]
+    monkeypatch.delenv("OTEL_SDK_DISABLED", raising=False)  # set by the conftest: get_meter would be a no-op
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader])
+    monkeypatch.setattr(otel_metrics, "_meter", provider.get_meter("test"))
+    monkeypatch.setattr(otel_metrics, "_initialized", True)
+    for gauge in gauges:
+        monkeypatch.setattr(gauge, "_instrument_initialized", False)
+        gauge.clear()
+        gauge._initialize()
+
+    def export() -> dict[tuple[str, str], float]:
+        data = reader.get_metrics_data()
+        names = {g.name for g in gauges}
+        return {
+            (metric.name, point.attributes["serial"]): point.value
+            for resource in (data.resource_metrics if data else ())
+            for scope in resource.scope_metrics
+            for metric in scope.metrics
+            if metric.name in names
+            for point in metric.data.data_points
+        }
+
+    yield export
+    for gauge in gauges:
+        gauge.clear()
+    provider.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.uc("UC-002", flow="A1")
+async def test_gone_controllers_leave_no_gauge_series(exported_gauges, monkeypatch):
+    """UC-002 A1: controllers that came and went cost no gauge export once the 0 was kept for its time."""
+    loop, backend = _make_loop()
+    loop.feedback_manager = FeedbackManager(backend=backend, tracked_controllers=loop.tracked_controllers)
+    loop.backend_initialized = True
+    gone = [f"serial_{i}" for i in range(24)]
+
+    for start in range(0, len(gone), 8):
+        batch = gone[start : start + 8]
+        loop.base_colors.update(dict.fromkeys(batch, (255, 0, 0)))
+        backend.get_connected_controllers.return_value = batch
+        await loop._discovery_step()
+        await loop._update_controller_states()
+        for name in ("accel_magnitude", "battery_level", "battery_pct", "color_hex", "connected"):
+            assert (f"controller_{name}", batch[0]) in exported_gauges()
+    backend.get_connected_controllers.return_value = []
+    await loop._discovery_step()
+
+    # The disconnect itself is exported, and nothing else.
+    assert exported_gauges() == {("controller_connected", serial): 0 for serial in gone}
+
+    monkeypatch.setattr(discovery_loop, "GONE_CONTROLLER_KEEP_S", 0.0)
+    await loop._discovery_step()
+    assert exported_gauges() == {}
+    loop.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.uc("UC-002", flow="A4")
+async def test_reconnect_within_the_keep_time_keeps_connected(exported_gauges, monkeypatch):
+    """UC-002 A1, A4: a controller that came back keeps controller_connected at 1 after the keep time."""
+    loop, backend = _make_loop()
+    loop.backend_initialized = True
+    await loop._discovery_step()
+    backend.get_connected_controllers.return_value = ["serial_B"]
+    await loop._discovery_step()
+    assert exported_gauges()["controller_connected", "serial_A"] == 0
+
+    backend.get_connected_controllers.return_value = list(SERIALS)
+    await loop._discovery_step()
+    monkeypatch.setattr(discovery_loop, "GONE_CONTROLLER_KEEP_S", 0.0)
+    await loop._discovery_step()
+    await loop._update_controller_states()
+
+    exported = exported_gauges()
+    for name in ("connected", "battery_level", "battery_pct", "accel_magnitude"):
+        assert (f"controller_{name}", "serial_A") in exported
+    assert exported["controller_connected", "serial_A"] == 1
+    loop.stop()
