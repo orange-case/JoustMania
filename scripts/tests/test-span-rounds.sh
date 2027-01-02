@@ -52,11 +52,14 @@ cat >"${WORK}/fake_stack.py" <<'FAKE'
 import io
 import json
 import os
+import signal
 import sys
 import time
 import types
 import urllib.parse
 
+for signum in (signal.SIGINT, signal.SIGTERM):  # a container does not inherit the script's ignored signals
+    signal.signal(signum, signal.SIG_DFL)
 state = os.environ["STUB_STATE"]
 played = os.path.exists(f"{state}/played")
 
@@ -106,6 +109,11 @@ def urlopen(request, timeout=None):
             error = OSError("stubbed clear")
             error.code = stub("CLEAR_CODE")
             raise error
+        if request.method == "DELETE" and stub("CLEAR_KILLED"):
+            os._exit(130)  # the docker client died of a second Ctrl-C
+        if request.method == "DELETE" and stub("CLEAR_SIGNALS"):
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                os.kill(os.getpid(), signum)
         return io.BytesIO(b"{}")
     query = urllib.parse.parse_qs(urllib.parse.urlparse(request).query)["query"][0]
     hit = played or "STUB_BREAK_EARLY" in os.environ
@@ -204,7 +212,10 @@ expect "--no-reset" 0 "yes" -- "${HELPER}" --rounds 10k --no-reset
 if ! grep -q DELETE "${STUB_STATE}/flags"; then ok "--no-reset keeps the flags"; else not_ok "--no-reset keeps the flags"; fi
 
 # Cleanup: a clear that failed is reported, another writer's value stays, a signal stops the game first.
-expect "a failed clear is reported" 1 "flags NOT cleared, clear them by hand: telemetry.per_sample_spans" -- STUB_CLEAR_CODE=503 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "a failed clear is reported" 1 "clear failed: telemetry.per_sample_spans" -- STUB_CLEAR_CODE=503 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "a clear that was killed is reported" 1 "flags NOT cleared" -- STUB_CLEAR_KILLED=1 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "a second signal does not stop the clear" 0 "yes" -- STUB_CLEAR_SIGNALS=1 "${HELPER}" --rounds 10k
+cleared "the flags are cleared through a second signal"
 expect "a flag another writer set meanwhile is no failure" 0 "stowaway.enabled kept: another writer set it" -- STUB_CLEAR_CODE=412 STUB_PADDING=100 "${HELPER}" --rounds 10k
 STUB_STATE="$(mktemp -d "${WORK}/state.XXXX")"
 STUB_GAME_HANGS=1 "${HELPER}" --rounds 10k >/dev/null 2>&1 &
@@ -217,6 +228,7 @@ if [[ "${rc}" == 143 ]] && grep -q "^stop -t 45 span-rounds-game-" "${STUB_STATE
   ok "SIGTERM stops the running game helper"
 else not_ok "SIGTERM stops the running game helper (rc=${rc}: $(cat "${STUB_STATE}/docker"))"; fi
 cleared "the flags are cleared after SIGTERM"
+if grep -q "^run .*--init .*span_rounds_game.py" "${STUB_STATE}/docker"; then ok "the game helper is not PID 1"; else not_ok "the game helper is not PID 1"; fi
 
 # The setup the run names, and the limits of the one-off padding container.
 expect "the gateway export is printed when on" 0 "gateway export: on" -- STUB_GATEWAY=1 STUB_PADDING=100 "${HELPER}" --rounds 10k

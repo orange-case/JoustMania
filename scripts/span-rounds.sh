@@ -82,7 +82,10 @@ PY
 }
 
 clear_flags() {
-  py - <<'PY' >/dev/null
+  py - <<'PY' >/dev/null && return 0
+import signal
+for signum in (signal.SIGINT, signal.SIGTERM):  # a second Ctrl-C reaches this container too
+    signal.signal(signum, signal.SIG_IGN)
 import sys, urllib.request
 failed = []
 for flag in ("telemetry.per_sample_spans", "stowaway.enabled", "stowaway.challenge", "stowaway.span_target"):
@@ -95,17 +98,21 @@ for flag in ("telemetry.per_sample_spans", "stowaway.enabled", "stowaway.challen
         else:
             failed.append(f"{flag} ({e!r})")
 if failed:
-    sys.exit("span-rounds.sh: flags NOT cleared, clear them by hand: " + ", ".join(failed))
+    sys.exit("span-rounds.sh: clear failed: " + ", ".join(failed))
 PY
+  echo "span-rounds.sh: flags NOT cleared, check and clear them by hand: telemetry.per_sample_spans," \
+    "stowaway.enabled, stowaway.challenge, stowaway.span_target" >&2
+  return 1
 }
 
 game_pid=""
 game_out=""
 # play_game: one round's game; its JSON line in ${result}. In the background, so that a signal is
-# handled at once: cleanup then stops the container, and the game helper ends its game itself.
+# handled at once: cleanup then stops the container, and the game helper ends its game itself. --init:
+# as PID 1 Python would ignore a SIGTERM that arrives before it has its handlers.
 play_game() {
   local rc=0
-  "${DOCKER}" run --rm --name "${GAME}" --network "${NETWORK}" -v "${HERE}:/scripts:ro" --entrypoint python "${IMAGE}" \
+  "${DOCKER}" run --rm --init --name "${GAME}" --network "${NETWORK}" -v "${HERE}:/scripts:ro" --entrypoint python "${IMAGE}" \
     /scripts/span_rounds_game.py --players "${PLAYERS}" --hold "${HOLD}" >"${game_out}" &
   game_pid=$!
   wait "${game_pid}" || rc=$?
@@ -119,7 +126,8 @@ cleanup() {
   set +e
   trap '' INT TERM HUP
   if [[ -n "${game_pid}" ]]; then
-    "${DOCKER}" stop -t 45 "${GAME}" >/dev/null 2>&1
+    # Again until the client is gone: the container may not exist yet.
+    while kill -0 "${game_pid}" 2>/dev/null; do "${DOCKER}" stop -t 45 "${GAME}" >/dev/null 2>&1; sleep 1; done
     wait "${game_pid}"
   fi
   [[ -n "${ENDPOINT}" ]] && "${DOCKER}" rm -f span-rounds-padding >/dev/null 2>&1

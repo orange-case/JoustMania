@@ -80,6 +80,7 @@ class FakeStack:
         self.deaths, self.forced = {}, []
         self.events = asyncio.Queue()
         self.on_start = lambda: None
+        self.misses_start = False
 
     async def AddControllers(self, request, **_):
         serials = [f"mock{i}" for i in range(request.count)]
@@ -110,7 +111,8 @@ class FakeStack:
                 return Obj(success=False, error="game active")
             self.game_id, self.running = "ours", True
             self.alive = {s: True for s in self.mocks if s != "foreign"}
-            self.events.put_nowait(Obj(event_type="game_started", game_id="ours"))
+            if not self.misses_start:
+                self.events.put_nowait(Obj(event_type="game_started", game_id="ours"))
             self.on_start()
         return Obj(success=True, error="")
 
@@ -179,6 +181,14 @@ class SpanRoundsGame(unittest.IsolatedAsyncioTestCase):
     async def test_a_game_that_does_not_end_is_bounded_and_ended(self):
         stack = FakeStack(hits=lambda _: 10**9)
         result = await self.play(stack)
+        self.assertEqual(result["outcome"], "timeout")
+        self.assert_clean(stack, ["ours"])
+
+    async def test_a_game_whose_start_event_was_missed_is_found_and_ended(self):
+        stack = FakeStack()
+        stack.misses_start = True
+        with mock.patch.object(script, "START_TIMEOUT_S", 0.05):
+            result = await self.play(stack)
         self.assertEqual(result["outcome"], "timeout")
         self.assert_clean(stack, ["ours"])
 

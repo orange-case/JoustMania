@@ -215,9 +215,10 @@ async def play(players: int, hold: float, end_timeout: float) -> dict:
         for signum in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(signum, playing.cancel)
         try:
-            return await playing
-        except asyncio.CancelledError:
-            raise RoundError("interrupted") from None
+            await asyncio.wait({playing})
+            if playing.cancelled():
+                raise RoundError("interrupted")
+            return playing.result()
         finally:
             await this.cleanup()
 
