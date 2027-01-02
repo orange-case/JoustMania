@@ -395,3 +395,15 @@ def test_agent_decisions_are_annotated(folder: str, uid: str) -> None:
         assert a["datasource"]["uid"] == "prometheus"
         assert "agent_decisions_total" in a["expr"]
         assert a["enable"] is enabled, f"{uid}: {name!r} enable should be {enabled}"
+
+
+@pytest.mark.uc("UC-002", flow="A1")
+def test_controller_health_poll_rate_lists_connected_controllers_only():
+    """controller_poll_drops_total stays exported after a disconnect: unfiltered, a gone controller keeps a 100 Hz row."""
+    exprs = _panels("game", "controller-overview")["Controller Health"]
+    (poll_rate,) = [e for e in exprs if "controller_poll_drops_total" in e]
+    # The filter applies to the whole rate: the rate is in parentheses.
+    assert re.fullmatch(
+        r"\(scalar\(.*\) - \(.*\)\) and on\(serial\) controller_connected == 1",
+        poll_rate,
+    ), poll_rate
