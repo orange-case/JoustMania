@@ -6,30 +6,44 @@
 #   scripts/span-rounds.sh [--rounds 10k,100k,1m] [--players 8] [--hold 110] [--endpoint URL]
 #                          [--container joustmania-stowaway] [--no-reset]
 #
-# Needs the stack up with the stowaway profile and mock controllers, for example
+# Needs a stack of at least release 0.28.0 (IMAGE_TAG; older ones have no stowaway or no span rounds),
+# up with the stowaway profile and mock controllers, for example
 #   docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile stowaway up -d
+# For the case's ceiling (UC-103 BR-008) the gateway export has to be on as at the booth; the script
+# prints whether it is, and does not switch it.
+#
 # Per round it sets telemetry.per_sample_spans and the stowaway.* flags (writer "span-rounds"), plays
 # one JoustFFA game on mock controllers through the menu, ends it normally, and reads from the case's
 # VictoriaMetrics: the delivered counts of the game coordinator and of stowaway (FR-246), the frames
 # the game loop dropped during the round (NFR-062, 0 expected), the spans the case's collector refused
-# and the spans it lost on the way out (failed sends, full queues). A round "reaches" its target when
-# the padding alone is at least the target (the sum is information) and nothing was dropped, refused or
-# lost. A failed or empty query ends the run with an error, never with a pass. The flags are cleared at
-# the end (--no-reset keeps them).
+# and the spans it lost on the way out (failed sends, full queues; not the agent's copy). A round
+# "reaches" its target when the game ended normally with a coordinator count, the padding alone is at
+# least the target (the sum is information), nothing was dropped, refused or lost, and the collector's
+# trace queues are empty again. The first round not reached ends the run. A failed or empty query, a
+# counter that went backwards and a collector that restarted or was not scraped again end the run with
+# an error, never with a pass.
+#
+# However it ends (also on Ctrl-C and SIGTERM), it ends its own game if that still runs, removes its
+# mock controllers and clears the flags it wrote, never another writer's value (--no-reset keeps them).
+# A clear that failed is reported and makes the script fail.
 #
 # Padding source (documented per run, UC-103 BR-002):
 #   default       the padding comes from the stowaway service of this stack and goes through the
-#                 stack's collector (the Pi's own ceiling, or this machine's).
-#   --endpoint U  the padding comes from a one-off stowaway container started by this script, on
-#                 this machine, and goes to the OTLP gRPC endpoint U (e.g. http://my-sink:4317; no
-#                 default, nothing leaves the machine unless you name a remote endpoint). The stack's
-#                 stowaway service must be stopped (it would pad the same game a second time).
+#                 stack's collector (the Pi's own ceiling, or this machine's), which also sends it to
+#                 the gateway when the gateway export is on.
+#   --endpoint U  the padding comes from a one-off stowaway container started by this script on the
+#                 machine the stack runs on, and goes straight to the OTLP gRPC endpoint U, on this
+#                 machine or another one, past the stack's collector (e.g. http://my-sink:4317; no
+#                 default). It has the limits of the compose service. The stack's stowaway service
+#                 must be stopped (it would pad the same game a second time).
 #
 # Env: DOCKER (default docker), DOCKER_HOST as usual (rootless podman: unix:///run/user/$UID/podman/podman.sock).
 set -euo pipefail
 
 DOCKER="${DOCKER:-docker}"
 CONTAINER="joustmania-stowaway"
+COLLECTOR="joustmania-otel-collector"
+GAME="span-rounds-game-$$"
 ROUNDS="10k,100k,1m"
 PLAYERS=8
 HOLD=110
@@ -37,7 +51,7 @@ ENDPOINT=""
 RESET=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rounds) ROUNDS="${2:?}"; shift 2 ;;
@@ -68,14 +82,58 @@ PY
 }
 
 clear_flags() {
-  py - <<'PY' >/dev/null || true
-import urllib.request
+  py - <<'PY' >/dev/null && return 0
+import signal
+for signum in (signal.SIGINT, signal.SIGTERM):  # a second Ctrl-C reaches this container too
+    signal.signal(signum, signal.SIG_IGN)
+import sys, urllib.request
+failed = []
 for flag in ("telemetry.per_sample_spans", "stowaway.enabled", "stowaway.challenge", "stowaway.span_target"):
+    url = f"http://flag-service:8070/observability/{flag}?if_writer=span-rounds"
     try:
-        urllib.request.urlopen(urllib.request.Request(f"http://flag-service:8070/observability/{flag}", method="DELETE"))
-    except Exception:
-        pass
+        urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=10)
+    except Exception as e:
+        if getattr(e, "code", None) == 412:
+            print(f"span-rounds.sh: {flag} kept: another writer set it", file=sys.stderr)
+        else:
+            failed.append(f"{flag} ({e!r})")
+if failed:
+    sys.exit("span-rounds.sh: clear failed: " + ", ".join(failed))
 PY
+  echo "span-rounds.sh: flags NOT cleared, check and clear them by hand: telemetry.per_sample_spans," \
+    "stowaway.enabled, stowaway.challenge, stowaway.span_target" >&2
+  return 1
+}
+
+game_pid=""
+game_out=""
+# play_game: one round's game; its JSON line in ${result}. In the background, so that a signal is
+# handled at once: cleanup then stops the container, and the game helper ends its game itself. --init:
+# as PID 1 Python would ignore a SIGTERM that arrives before it has its handlers.
+play_game() {
+  local rc=0
+  "${DOCKER}" run --rm --init --name "${GAME}" --network "${NETWORK}" -v "${HERE}:/scripts:ro" --entrypoint python "${IMAGE}" \
+    /scripts/span_rounds_game.py --players "${PLAYERS}" --hold "${HOLD}" >"${game_out}" &
+  game_pid=$!
+  wait "${game_pid}" || rc=$?
+  game_pid=""
+  [[ "${rc}" == 0 ]] || exit "${rc}"
+  result="$(tail -1 "${game_out}")"
+}
+
+cleanup() {
+  local rc=$?
+  set +e
+  trap '' INT TERM HUP
+  if [[ -n "${game_pid}" ]]; then
+    # Again until the client is gone: the container may not exist yet.
+    while kill -0 "${game_pid}" 2>/dev/null; do "${DOCKER}" stop -t 45 "${GAME}" >/dev/null 2>&1; sleep 1; done
+    wait "${game_pid}"
+  fi
+  [[ -n "${ENDPOINT}" ]] && "${DOCKER}" rm -f span-rounds-padding >/dev/null 2>&1
+  rm -f "${game_out}"
+  if [[ "${RESET}" == 1 ]] && ! clear_flags && [[ "${rc}" == 0 ]]; then rc=1; fi
+  exit "${rc}"
 }
 
 die() { echo "span-rounds.sh: $*" >&2; exit 1; }
@@ -134,7 +192,17 @@ if [[ -n "${ENDPOINT}" ]] && [[ "$("${DOCKER}" inspect -f '{{.State.Running}}' "
   exit 1
 fi
 
-trap '[[ "${RESET}" == 1 ]] && clear_flags; "${DOCKER}" rm -f span-rounds-padding >/dev/null 2>&1 || true' EXIT
+game_out="$(mktemp)"
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# The one-off padding container gets what compose gives stowaway. The core (3 by default) comes from the
+# stack's own container, so it is one this machine has, and none where compose pins none.
+LIMITS=(--cpus 1 --memory 256m)
+cpuset="$("${DOCKER}" inspect -f '{{.HostConfig.CpusetCpus}}' "${CONTAINER}")"
+[[ -z "${cpuset}" ]] || LIMITS+=(--cpuset-cpus "${cpuset}")
 
 set_flag telemetry.per_sample_spans on
 set_flag stowaway.enabled on
@@ -144,6 +212,11 @@ if [[ -n "${ENDPOINT}" ]]; then
 else
   echo "padding source: stack stowaway service ${CONTAINER} -> the stack's collector"
 fi
+case "$("${DOCKER}" inspect -f '{{json .Config.Cmd}}' "${COLLECTOR}" 2>/dev/null)" in
+  *config.gateway.yaml*) echo "gateway export: on" ;;
+  "") echo "gateway export: unknown (cannot inspect ${COLLECTOR})" ;;
+  *) echo "gateway export: off (not the booth's setup, UC-103 BR-008)" ;;
+esac
 printf '%-6s %-18s %12s %12s %12s %9s %9s %9s %s\n' round game coordinator stowaway total dropped refused lost reached
 
 IFS=',' read -ra STEPS <<<"${ROUNDS}"
@@ -154,14 +227,15 @@ for step in "${STEPS[@]}"; do
   set_flag stowaway.span_target "${step}"
   if [[ -n "${ENDPOINT}" ]]; then
     "${DOCKER}" rm -f span-rounds-padding >/dev/null 2>&1 || true
-    "${DOCKER}" run -d --name span-rounds-padding --network "${NETWORK}" "${IMAGE}" run --endpoint "${ENDPOINT}" >/dev/null
+    "${DOCKER}" run -d --name span-rounds-padding --network "${NETWORK}" "${LIMITS[@]}" \
+      "${IMAGE}" run --endpoint "${ENDPOINT}" >/dev/null
     sleep 3
   fi
   started_before="$(need "${STARTED}")"
   dropped_before="$(or_zero "${DROPPED}")"
   refused_before="$(need "${REFUSED}")"
   lost_before="$(lost_spans)"
-  result="$(py /scripts/span_rounds_game.py --players "${PLAYERS}" --hold "${HOLD}" | tail -1)"
+  play_game
   game="$(sed -n 's/.*"game_id": "\([^"]*\)".*/\1/p' <<<"${result}")"
   outcome="$(sed -n 's/.*"outcome": "\([^"]*\)".*/\1/p' <<<"${result}")"
   # The counts are recorded after the game end and exported within seconds; wait for both.

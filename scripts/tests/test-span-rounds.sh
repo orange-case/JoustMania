@@ -18,10 +18,14 @@ trap 'rm -rf "${WORK}"' EXIT
 mkdir "${WORK}/bin"
 cat >"${WORK}/docker" <<'STUB'
 #!/usr/bin/env bash
+echo "$*" >>"${STUB_STATE}/docker"
 case "$1" in
+  stop) touch "${STUB_STATE}/stopped" ;;
   inspect)
     case "$*" in
       *.State.Running*) echo "${STUB_RUNNING:-true}" ;;
+      *.Config.Cmd*) echo "[\"--config=/etc/otel-collector-config${STUB_GATEWAY:+.gateway}.yaml\"]" ;;
+      *.HostConfig.CpusetCpus*) echo "${STUB_CPUSET-3}" ;;
       *.Config.Image*) echo "stowaway:test" ;;
       *) echo "stack-net" ;;
     esac ;;
@@ -30,8 +34,13 @@ case "$1" in
     case "$*" in
       *span_rounds_game.py*)
         [[ -z "${STUB_GAME_FAILS:-}" ]] || { echo "stubbed game failure" >&2; exit 1; }
+        if [[ -n "${STUB_GAME_HANGS:-}" ]]; then
+          touch "${STUB_STATE}/hangs"
+          for _ in {1..100}; do [[ -e "${STUB_STATE}/stopped" ]] && exit 1; read -rt 0.1 <> <(:); done
+        fi
         touch "${STUB_STATE}/played"
         echo "{\"game_id\": \"game_x\", \"outcome\": \"${STUB_OUTCOME:-game_ended}\", \"players\": 8, \"held_s\": 110}" ;;
+      *"-d --name span-rounds-padding"*) ;;
       *" --entrypoint python stowaway:test "*) exec python3 -I -S "${STUB_FAKE}" "${@:11}" ;; # after: run --rm -i --network N -v V --entrypoint python IMAGE
       *) echo "unexpected: $*" >&2; exit 98 ;;
     esac ;;
@@ -43,11 +52,14 @@ cat >"${WORK}/fake_stack.py" <<'FAKE'
 import io
 import json
 import os
+import signal
 import sys
 import time
 import types
 import urllib.parse
 
+for signum in (signal.SIGINT, signal.SIGTERM):  # a container does not inherit the script's ignored signals
+    signal.signal(signum, signal.SIG_DFL)
 state = os.environ["STUB_STATE"]
 played = os.path.exists(f"{state}/played")
 
@@ -93,6 +105,15 @@ def urlopen(request, timeout=None):
     if isinstance(request, types.SimpleNamespace):  # a flag write
         with open(f"{state}/flags", "a") as log:
             log.write(f"{request.method} {request.url.rsplit('/', 1)[1]}\n")
+        if request.method == "DELETE" and stub("CLEAR_CODE"):
+            error = OSError("stubbed clear")
+            error.code = stub("CLEAR_CODE")
+            raise error
+        if request.method == "DELETE" and stub("CLEAR_KILLED"):
+            os._exit(130)  # the docker client died of a second Ctrl-C
+        if request.method == "DELETE" and stub("CLEAR_SIGNALS"):
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                os.kill(os.getpid(), signum)
         return io.BytesIO(b"{}")
     query = urllib.parse.parse_qs(urllib.parse.urlparse(request).query)["query"][0]
     hit = played or "STUB_BREAK_EARLY" in os.environ
@@ -137,9 +158,9 @@ expect() {
     not_ok "${name} (rc=${rc}: ${out})"
   else ok "${name}"; fi
 }
-# cleared <name>: the last four flag writes of the last run are the DELETEs of all four flags.
+# cleared <name>: the last four flag writes of the last run are the script's own DELETEs of all four flags.
 cleared() {
-  local want=$'DELETE stowaway.challenge\nDELETE stowaway.enabled\nDELETE stowaway.span_target\nDELETE telemetry.per_sample_spans'
+  local want=$'DELETE stowaway.challenge?if_writer=span-rounds\nDELETE stowaway.enabled?if_writer=span-rounds\nDELETE stowaway.span_target?if_writer=span-rounds\nDELETE telemetry.per_sample_spans?if_writer=span-rounds'
   if [[ "$(tail -4 "${STUB_STATE}/flags" | sort)" == "${want}" ]]; then ok "$1"; else not_ok "$1 ($(cat "${STUB_STATE}/flags"))"; fi
 }
 
@@ -189,6 +210,40 @@ expect "a game helper that fails is an error" 1 "stubbed game failure" -- STUB_G
 cleared "the flags are cleared after a failed game"
 expect "--no-reset" 0 "yes" -- "${HELPER}" --rounds 10k --no-reset
 if ! grep -q DELETE "${STUB_STATE}/flags"; then ok "--no-reset keeps the flags"; else not_ok "--no-reset keeps the flags"; fi
+
+# Cleanup: a clear that failed is reported, another writer's value stays, a signal stops the game first.
+expect "a failed clear is reported" 1 "clear failed: telemetry.per_sample_spans" -- STUB_CLEAR_CODE=503 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "a clear that was killed is reported" 1 "flags NOT cleared" -- STUB_CLEAR_KILLED=1 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "a second signal does not stop the clear" 0 "yes" -- STUB_CLEAR_SIGNALS=1 "${HELPER}" --rounds 10k
+cleared "the flags are cleared through a second signal"
+expect "a flag another writer set meanwhile is no failure" 0 "stowaway.enabled kept: another writer set it" -- STUB_CLEAR_CODE=412 STUB_PADDING=100 "${HELPER}" --rounds 10k
+STUB_STATE="$(mktemp -d "${WORK}/state.XXXX")"
+STUB_GAME_HANGS=1 "${HELPER}" --rounds 10k >/dev/null 2>&1 &
+helper_pid=$!
+for _ in {1..100}; do [[ -e "${STUB_STATE}/hangs" ]] && break; read -rt 0.1 <> <(:) || true; done
+kill -TERM "${helper_pid}"
+rc=0
+wait "${helper_pid}" || rc=$?
+if [[ "${rc}" == 143 ]] && grep -q "^stop -t 45 span-rounds-game-" "${STUB_STATE}/docker"; then
+  ok "SIGTERM stops the running game helper"
+else not_ok "SIGTERM stops the running game helper (rc=${rc}: $(cat "${STUB_STATE}/docker"))"; fi
+cleared "the flags are cleared after SIGTERM"
+if grep -q "^run .*--init .*span_rounds_game.py" "${STUB_STATE}/docker"; then ok "the game helper is not PID 1"; else not_ok "the game helper is not PID 1"; fi
+
+# The setup the run names, and the limits of the one-off padding container.
+expect "the gateway export is printed when on" 0 "gateway export: on" -- STUB_GATEWAY=1 STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "the gateway export is printed when off" 0 "gateway export: off" -- STUB_PADDING=100 "${HELPER}" --rounds 10k
+expect "--endpoint plays a round" 0 "yes" -- STUB_RUNNING=false "${HELPER}" --rounds 10k --endpoint http://sink:4317
+if grep -q -- "span-rounds-padding .*--cpus 1 --memory 256m --cpuset-cpus 3 stowaway:test run" "${STUB_STATE}/docker"; then
+  ok "the padding container has the limits of the compose service"
+else not_ok "the padding container has the limits of the compose service"; fi
+expect "--endpoint without a pinned core" 0 "yes" -- STUB_RUNNING=false STUB_CPUSET= "${HELPER}" --rounds 10k --endpoint http://sink:4317
+if ! grep -q -- --cpuset-cpus "${STUB_STATE}/docker"; then ok "no core pinning where compose pins none"; else not_ok "no core pinning where compose pins none"; fi
+expect "the usage names the release it needs" 2 "at least release 0.28.0" -- "${HELPER}" --help
+
+# The game helper itself, against a fake stack.
+if game_tests="$(python3 -I -S "${SCRIPT_DIR}/span_rounds_game_test.py" 2>&1)"; then ok "span_rounds_game.py: repeated kill, bound, cleanup"
+else not_ok "span_rounds_game.py (${game_tests})"; fi
 
 echo "${pass} passed, ${fail} failed"
 [[ "${fail}" == 0 ]]
