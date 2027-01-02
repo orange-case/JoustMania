@@ -205,3 +205,17 @@ controller_connection_quality = Gauge(
     "Connection quality class per controller (0 good, 1 fair, 2 poor; UC-035 BR-005)",
     ["serial"],
 )
+
+
+def remove_controller_gauges(serial: str) -> None:
+    """Drop the live-value gauges of a controller that is no longer tracked (UC-002 A1).
+
+    Every series left behind is collected and encoded again on each export (100 ms here).
+    """
+    for gauge in (
+        controller_accel_magnitude,
+        controller_battery_level,
+        controller_battery_pct,
+        controller_color_hex,
+    ):
+        gauge.remove(serial)
