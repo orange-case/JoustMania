@@ -554,6 +554,9 @@ def test_queue_storage_is_capped_on_disk_and_compacted(overlay, gateway):
     compaction = storage["compaction"]
     assert compaction["on_start"] is True
     assert compaction["on_rebound"] is True
+    assert compaction["cleanup_on_start"] is True, (
+        "a kill during a compaction would leave its copy in the volume"
+    )
     assert compaction["directory"] == QUEUE_DIR
     needed = compaction["rebound_needed_threshold_mib"]
     # filestorage refuses rebound thresholds above max_size.

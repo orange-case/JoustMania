@@ -42,7 +42,9 @@ extensions:
   # so an uplink outage and a collector restart keep the backlog. max_size
   # (288 MiB, 1.5 x queue_size; 864 MiB for the three files) caps each file (a
   # write past it fails like a full queue); compaction gives the
-  # space of a drained backlog back.
+  # space of a drained backlog back. cleanup_on_start removes only tempdb* files,
+  # the copies a kill during a compaction leaves; it runs before a queue file
+  # (exporter_otlp_http_gateway_<signal>) is opened.
   file_storage/gateway:
     directory: /var/lib/otelcol/queue
     create_directory: true
@@ -50,6 +52,7 @@ extensions:
     compaction:
       on_start: true
       on_rebound: true
+      cleanup_on_start: true
       directory: /var/lib/otelcol/queue
       rebound_needed_threshold_mib: 32
       rebound_trigger_threshold_mib: 4
